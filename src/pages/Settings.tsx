@@ -6,7 +6,7 @@ import { useWorkspace } from "../lib/workspace";
 import { Badge, Btn, DataTable, Field, KV, Modal, Notice, PageHead, Stat } from "../ui/kit";
 
 type Member = { user_id: string; email: string | null; name: string | null; role: string; status: string; created_at: string };
-type Usage = { total: number; allow: number; block: number; escalate: number; start: string };
+type Usage = { total: number; allow: number; block: number; escalate: number; start: string; limits: { decisions_per_month: number | null; agents: number | null; members: number | null } | null };
 
 function problem(res: ApiRes): string {
   const e = apiError(res);
@@ -37,8 +37,8 @@ export default function Settings() {
     else setErr(problem(m));
     const u = await apiCall({ method: "GET", path: "/api/v1/workspace/usage", workspaceId: wsId });
     if (u.ok) {
-      const d = u.data as { evaluations?: { total: number; allow: number; block: number; escalate: number }; window?: { start: string } };
-      if (d.evaluations) setUsage({ ...d.evaluations, start: d.window?.start ?? "" });
+      const d = u.data as { evaluations?: { total: number; allow: number; block: number; escalate: number }; window?: { start: string }; plan?: { limits?: { decisions_per_month: number | null; agents: number | null; members: number | null } | null } };
+      if (d.evaluations) setUsage({ ...d.evaluations, start: d.window?.start ?? "", limits: d.plan?.limits ?? null });
     }
   }, [wsId]);
 
@@ -85,6 +85,7 @@ export default function Settings() {
         <Stat label="Blocked" value={usage ? usage.block.toLocaleString() : "-"} tone="bad" />
       </div>
 
+      {usage?.limits ? <PlanMeter usage={usage} planKey={plan?.plan_key} canAdmin={canAdmin} /> : null}
       <h3 className="sec">Team</h3>
       {err && <Notice tone="bad">{err}</Notice>}
       <DataTable
@@ -128,6 +129,32 @@ export default function Settings() {
         <Field label="Role" hint="Operators run agents and see everything. Viewers are read-only. Admins also manage policies, keys and the team."><select className="inp" value={role} onChange={(e) => setRole(e.target.value)}>{roleOptions.map((o) => <option key={o}>{o}</option>)}</select></Field>
         {err && <div className="err">{err}</div>}
       </Modal>
+    </>
+  );
+}
+
+function PlanMeter({ usage, planKey, canAdmin }: { usage: Usage; planKey?: unknown; canAdmin?: boolean }) {
+  const lim = usage.limits;
+  const max = lim?.decisions_per_month ?? null;
+  const pct = max ? Math.min(100, Math.round((usage.total / max) * 100)) : 0;
+  const color = pct >= 100 ? "#ef4444" : pct >= 80 ? "#f59e0b" : "#3b82f6";
+  const key = String(planKey ?? "").toLowerCase();
+  const openBilling = () => (window as unknown as { aegisora?: { openExternal?: (u: string) => unknown } }).aegisora?.openExternal?.("https://aegisora.org/dashboard/billing");
+  const n = (v: number | null | undefined) => (v == null ? "unlimited" : v.toLocaleString());
+  return (
+    <>
+      <h3 className="sec">Plan limits</h3>
+      <div className="panel">
+        <b>{max ? usage.total.toLocaleString() + " of " + max.toLocaleString() + " decisions used this month (" + pct + "%)" : "Unlimited decisions on this plan"}</b>
+        {max ? (
+          <div style={{ height: 8, borderRadius: 4, background: "rgba(128,128,128,0.25)", margin: "10px 0", overflow: "hidden" }}>
+            <div style={{ width: pct + "%", height: "100%", background: color }} />
+          </div>
+        ) : null}
+        <p className="mute">{"Agents: " + n(lim?.agents) + "  |  Members: " + n(lim?.members)}</p>
+        {max && pct >= 80 ? <p className="mute">{pct >= 100 ? "The monthly limit is reached. New actions are blocked until next month or until you upgrade." : "You are close to the monthly limit. When it is reached, new actions are blocked until next month or until you upgrade."}</p> : null}
+        {canAdmin ? <Btn kind={key === "free" ? "primary" : undefined} onClick={openBilling}>{key === "free" ? "Upgrade plan" : "Manage plan"}</Btn> : null}
+      </div>
     </>
   );
 }
