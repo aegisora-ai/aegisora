@@ -103,7 +103,7 @@ function createWindow() {
   });
   win.on("closed", () => { if (mainWindow === win) mainWindow = null; });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("https://")) shell.openExternal(url);
+    if (isAegisoraUrl(url)) shell.openExternal(url);
     return { action: "deny" };
   });
   win.webContents.on("will-navigate", (e, url) => {
@@ -116,6 +116,13 @@ function createWindow() {
 app.on("second-instance", showWindow);
 app.on("before-quit", () => { quitting = true; });
 
+function isAegisoraUrl(raw) {
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" && (u.hostname === "aegisora.org" || u.hostname.endsWith(".aegisora.org"));
+  } catch { return false; }
+}
+
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === "clipboard-sanitized-write"));
 
@@ -124,7 +131,7 @@ app.whenReady().then(() => {
     let rel = decodeURIComponent(u.pathname);
     if (rel === "/") rel = "/index.html";
     const file = path.normalize(path.join(DIST, rel));
-    if (!file.startsWith(DIST)) return new Response("Forbidden", { status: 403 });
+    const relToDist = path.relative(DIST, file); if (relToDist.startsWith("..") || path.isAbsolute(relToDist)) return new Response("Forbidden", { status: 403 });
     const ok = fs.existsSync(file) && fs.statSync(file).isFile();
     return net.fetch(pathToFileURL(ok ? file : path.join(DIST, "index.html")).toString());
   });
