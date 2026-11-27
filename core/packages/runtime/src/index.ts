@@ -1,4 +1,4 @@
-﻿export {
+export {
 Agent,
 AgentRuntime,
 AgentManager
@@ -257,4 +257,5 @@ export * from "./usage/enterprise-usage-pipeline";
 export * from "./usage/enterprise-usage-pipeline-writer";
 
 export * from "./context";
-
+export * from "./action-integrity";
+export { SupabaseAccessTokenVerifier, createSupabaseAccessTokenVerifier } from "./identity/supabase-access-token-verifier";

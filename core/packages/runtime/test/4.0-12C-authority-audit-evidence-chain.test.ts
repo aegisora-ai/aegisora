@@ -451,6 +451,37 @@ async function run() {
     ];
 
   console.log("");
+  // Explicitly enforce the ESCALATE execution boundary.
+  assert.equal(highLocal.decision, "escalate");
+  assert.equal(highLocal.enforcementStatus, "escalated");
+  assert.equal(highLocal.executionOutcome, "not_attempted");
+
+  assert.equal(highLocalEvidence.enforcementStatus, "escalated");
+  assert.equal(highLocalEvidence.executionOutcome, "not_attempted");
+  assert.equal(highLocalEvidence.traceId, highLocal.traceId);
+  assert.equal(highLocalEvidence.decisionId, highLocal.decisionId);
+  assert.equal(highLocalEvidence.executionId, highLocal.executionId);
+  assert.equal(highLocalEvidence.evidenceId, highLocal.evidenceId);
+
+  assert.equal(highAudit.workspaceId, "workspace-audit-chain");
+  assert.equal(highAudit.decision, "ESCALATE");
+  assert.equal(highAudit.enforcementStatus, "escalated");
+  assert.equal(highAudit.traceId, highLocal.traceId);
+  assert.equal(highAudit.decisionId, highLocal.decisionId);
+  assert.equal(highAudit.executionId, highLocal.executionId);
+  assert.equal(highAudit.evidenceId, highLocal.evidenceId);
+
+  assert.equal(highEnterpriseEvidence.workspaceId, "workspace-audit-chain");
+  assert.equal(highEnterpriseEvidence.finalDecision, "ESCALATE");
+  assert.equal(highEnterpriseEvidence.enforcementStatus, "escalated");
+  assert.equal(highEnterpriseEvidence.traceId, highLocal.traceId);
+  assert.equal(highEnterpriseEvidence.decisionId, highLocal.decisionId);
+  assert.equal(highEnterpriseEvidence.executionId, highLocal.executionId);
+  assert.equal(highEnterpriseEvidence.evidenceId, highLocal.evidenceId);
+
+  // Only the initial ALLOW may invoke the provider.
+  assert.equal(fixture.provider.calls, 1);
+
   console.log("HIGH LOCAL DECISION:");
   console.log(
     JSON.stringify(

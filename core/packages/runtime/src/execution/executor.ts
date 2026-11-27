@@ -141,27 +141,14 @@ private async executeStep(
      * execution boundary so the same action is not evaluated twice.
      */
 
-    const authorization =
-      await this.tools.authorize(
-        agent.id,
-        selection.tool.name,
-        step.description,
-        {
-          planId,
-          stepId: step.id,
-          confidence: selection.confidence,
-        },
-      );
-
-    const enforcement =
-      authorization.enforcement;
-
-    console.log(
-      "ENFORCEMENT:",
-      enforcement.decision,
-      "RISK:",
-      enforcement.riskScore,
-    );
+    /*
+     * Provider generation is independently governed by
+     * ProviderExecutionGateway.
+     *
+     * The exact tool payload does not exist until the provider
+     * has produced its output. Tool authorization therefore occurs
+     * against that exact payload immediately before tool execution.
+     */
 
     /*
      * ----------------------------------------------------------
@@ -187,12 +174,37 @@ const providerResponse =
       planId,
       stepId: step.id,
       tool: selection.tool.name,
-      riskScore:
-        enforcement.riskScore,
     },
 
   });
     const model = providerResponse.model;
+
+    const toolInput = {
+      task: step.description,
+      reasoning: providerResponse.output,
+    };
+
+    const authorization =
+      await this.tools.authorize(
+        agent.id,
+        selection.tool.name,
+        toolInput,
+        {
+          planId,
+          stepId: step.id,
+          confidence: selection.confidence,
+        },
+      );
+
+    const enforcement =
+      authorization.enforcement;
+
+    console.log(
+      "ENFORCEMENT:",
+      enforcement.decision,
+      "RISK:",
+      enforcement.riskScore,
+    );
 
     /*
      * ----------------------------------------------------------
@@ -204,10 +216,7 @@ const providerResponse =
 const result =
       await this.tools.execute(
         selection.tool.name,
-        {
-          task: step.description,
-          reasoning: providerResponse.output,
-        },
+        toolInput,
         {
           agentId: agent.id,
         },

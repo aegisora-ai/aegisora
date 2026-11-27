@@ -27,6 +27,11 @@ import {
   DelegationAuthority,
 } from "../authorization/delegation-authority";
 
+import {
+  ActionIntegrityEnvelopeIssuer,
+  type ActionIntegrityEnvelope,
+} from "../action-integrity/action-integrity-envelope";
+
 const TOOL_AUTHORIZATION_MARKER =
   Symbol("aegisora.tool.authorization");
 
@@ -37,6 +42,7 @@ export interface ToolAuthorizationReceipt {
   readonly action: "tool.execute";
   readonly enforcement: EnforcementResult;
   readonly continuitySeal?: ContinuitySeal;
+  readonly actionIntegrityEnvelope: ActionIntegrityEnvelope;
   readonly marker: symbol;
 }
 
@@ -57,6 +63,11 @@ export class ToolRegistry {
 
   private readonly consumedAuthorizations =
     new Set<string>();
+
+  private readonly actionIntegrityIssuer =
+    new ActionIntegrityEnvelopeIssuer({
+      ttlMs: 60 * 60 * 1000,
+    });
 
   private delegationAuthority?: DelegationAuthority;
 
@@ -188,12 +199,26 @@ export class ToolRegistry {
       );
     }
 
+    const actionIntegrityEnvelope =
+      this.actionIntegrityIssuer.issue({
+        agentId,
+        resource: name,
+        action: "tool.execute",
+        request: input,
+        traceId: enforcement.traceId,
+        decisionId: enforcement.decisionId,
+        executionId: enforcement.executionId,
+        evidenceId: enforcement.evidenceId,
+      });
+
     return Object.freeze({
       authorizationId: crypto.randomUUID(),
       agentId,
       tool: name,
       action: "tool.execute" as const,
       enforcement,
+
+      actionIntegrityEnvelope,
 
       ...(enforcement.continuitySeal
         ? {
@@ -249,6 +274,20 @@ export class ToolRegistry {
         "[ENFORCEMENT:BLOCK] Tool authorization has already been consumed.",
       );
     }
+
+    this.actionIntegrityIssuer.consume(
+      receipt.actionIntegrityEnvelope,
+      {
+        agentId: context.agentId,
+        resource: name,
+        action: "tool.execute",
+        request: input,
+        traceId: receipt.enforcement.traceId,
+        decisionId: receipt.enforcement.decisionId,
+        executionId: receipt.enforcement.executionId,
+        evidenceId: receipt.enforcement.evidenceId,
+      },
+    );
 
     this.consumedAuthorizations.add(
       receipt.authorizationId,
@@ -560,6 +599,18 @@ if (
       );
     }
 
+    const actionIntegrityEnvelope =
+      this.actionIntegrityIssuer.issue({
+        agentId: context.agentId,
+        resource: name,
+        action: "tool.execute",
+        request: input,
+        traceId: enforcement.traceId,
+        decisionId: enforcement.decisionId,
+        executionId: enforcement.executionId,
+        evidenceId: enforcement.evidenceId,
+      });
+
     const receipt: ToolAuthorizationReceipt =
       Object.freeze({
         authorizationId:
@@ -575,6 +626,8 @@ if (
           "tool.execute" as const,
 
         enforcement,
+
+        actionIntegrityEnvelope,
 
         marker:
           TOOL_AUTHORIZATION_MARKER,
