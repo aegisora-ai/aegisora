@@ -1,10 +1,10 @@
-﻿# @aegisora/sdk
+# @aegisora/sdk
 
-Developer SDK for protecting AI agents with Aegisora runtime governance.
+Early developer SDK (experimental). It currently wraps an agent and a runtime client; it does NOT by itself enforce policy, approval or audit. Enforcement lives in @aegisora/runtime (ProviderExecutionGateway).
 
 ## Purpose
 
-Developer-facing entry point for integrating Aegisora protection into AI agent applications.
+Experimental entry point. Do not rely on Aegisora.protect() for security enforcement yet.
 
 ## Install
 

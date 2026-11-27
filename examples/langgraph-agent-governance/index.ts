@@ -1,4 +1,4 @@
-﻿import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
+import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 import { Aegisora } from "@aegisora/sdk";
 
 const State = Annotation.Root({
@@ -14,7 +14,7 @@ const protectedAgent = Aegisora.protect({
     }
 
     return {
-      message: `Aegisora protected execution completed for: ${input}`,
+      message: `Example agent completed for: ${input}`,
     };
   },
 });

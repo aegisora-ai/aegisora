@@ -1,17 +1,5 @@
-﻿# Aegisora LangGraph Governance Example
+# LangGraph example (experimental)
 
-Runnable integration example showing how a LangGraph agent can execute through Aegisora governance.
+Shows how an agent can be wrapped in a LangGraph node. Note: Aegisora.protect() in this SDK version does not enforce policy, approval or audit. This example demonstrates structure only.
 
-## Run
-
-```bash
-pnpm --filter @aegisora/example-langgraph-agent-governance test
-```
-
-## Expected result
-
-```text
-STATUS=SUCCESS
-EXAMPLE_RESULT=PASS
-```
-
+Enforcement (ALLOW / BLOCK / ESCALATE, human approval) is implemented in @aegisora/runtime. Contact us for a guided integration.
