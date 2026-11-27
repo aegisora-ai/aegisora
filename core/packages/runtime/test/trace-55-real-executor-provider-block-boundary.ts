@@ -417,8 +417,8 @@ async function main() {
 
   assert.equal(
     block.action,
-    "tool.execute",
-    "BLOCK trace must record the tool execution action"
+    "provider.generate",
+    "BLOCK trace must record the provider generation action"
   );
 
   assert.equal(
@@ -440,14 +440,14 @@ async function main() {
 
   assert.equal(
     block.metadata?.resourceType,
-    "tool",
-    "BLOCK metadata must identify tool resource"
+    "provider",
+    "BLOCK metadata must identify provider resource (BLOCK happens at provider stage)"
   );
 
   assert.equal(
-    block.metadata?.tool,
-    "echo",
-    "BLOCK metadata must identify selected tool"
+    block.metadata?.provider,
+    "openai",
+    "BLOCK metadata must identify the provider"
   );
 
   console.log(
