@@ -512,3 +512,26 @@ test("v4.5: protected tool properties are snapshotted once", async () => {
     execute: 0,
   });
 });
+
+test("v4.5: mixed-case tool names and agent IDs execute through PermissionEngine", async () => {
+  const agentId = "V45MixedAgent";
+  const client = createClient(agentId);
+  const [lookup] = client.protectTools({
+    agentId,
+    contract: {
+      contractId: "task-V45MixedAgent",
+      agentId,
+      allowedTools: ["crm.lookupCustomer"],
+    },
+    tools: [{
+      name: "crm.lookupCustomer",
+      description: "Look up a customer by camelCase capability name.",
+      async execute(input) {
+        return { customer: input };
+      },
+    }],
+  });
+
+  const result = await lookup.execute({ customerId: "cust-99" });
+  assert.deepEqual(result, { customer: { customerId: "cust-99" } });
+});

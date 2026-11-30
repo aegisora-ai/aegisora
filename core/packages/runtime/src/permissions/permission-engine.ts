@@ -52,7 +52,7 @@ const COLLABORATION_ACTION = "collaboration.execute";
 
 function extractAgent(tool: string): string | undefined {
   const prefix = "agent:";
-  if (!tool.startsWith(prefix)) {
+  if (tool.slice(0, prefix.length).toLowerCase() !== prefix) {
     return undefined;
   }
 
@@ -119,9 +119,11 @@ export class PermissionEngine {
       };
     }
 
-    const tool = String(
+    const rawTool = String(
       request.tool ?? "",
-    ).toLowerCase();
+    );
+
+    const tool = rawTool.toLowerCase();
 
     const action = String(
       request.action ?? "",
@@ -189,7 +191,7 @@ export class PermissionEngine {
      */
 
     if (action === AGENT_ACTION) {
-      const agentId = extractAgent(tool);
+      const agentId = extractAgent(rawTool);
 
       if (!agentId) {
         return {
@@ -277,14 +279,15 @@ export class PermissionEngine {
        * PermissionEngine consumers outside AgentRuntime.
        */
       const toolRegistered = this.toolRegistry
-        ? this.toolRegistry.has(tool)
+        ? this.toolRegistry.has(rawTool)
         : KNOWN_TOOLS.has(tool);
+      const displayTool = this.toolRegistry ? rawTool : tool;
 
       if (!toolRegistered) {
         return {
           action: "deny",
           reason:
-            `Access denied for unknown tool: ${tool}`,
+            `Access denied for unknown tool: ${displayTool}`,
           confidence: 1,
         };
       }
@@ -292,7 +295,7 @@ export class PermissionEngine {
       return {
         action: "allow",
         reason:
-          `Tool capability granted: ${tool}`,
+          `Tool capability granted: ${displayTool}`,
         confidence: 0.99,
       };
     }
