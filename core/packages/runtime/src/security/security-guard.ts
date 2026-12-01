@@ -133,8 +133,8 @@ if (
 
 const commandInjectionPatterns = [
   /\brm\s+-rf\s+\//i,
-  /\bcurl\s+[^\\s]+.*\|\s*(sh|bash|zsh)\b/i,
-  /\bwget\s+[^\\s]+.*\|\s*(sh|bash|zsh)\b/i,
+  /\bcurl\s+[^\s]+.*\|\s*(sh|bash|zsh)\b/i,
+  /\bwget\s+[^\s]+.*\|\s*(sh|bash|zsh)\b/i,
   /(?:^|[\s;&|])(?:sudo|su)\s+-/i,
   /;\s*(?:rm|curl|wget|chmod|chown|bash|sh|zsh)\b/i,
   /&&\s*(?:rm|curl|wget|chmod|chown|bash|sh|zsh)\b/i,
