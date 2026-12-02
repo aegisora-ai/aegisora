@@ -76,8 +76,17 @@ export class ExecutionPipeline {
 
     /**
      * Step 6
-     * Policy escalation
+     * Policy block and escalation
      */
+    if (policyResult.decision === "BLOCK") {
+      return {
+        status: "DENY",
+        reason: policyResult.reason ?? "Blocked by policy engine",
+        riskScore: policyResult.riskScore ?? 100,
+        signals: context.signals,
+      };
+    }
+
     if (policyResult.decision === "ESCALATE") {
       return {
         status: "REVIEW",

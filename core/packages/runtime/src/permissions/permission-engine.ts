@@ -110,6 +110,33 @@ export class PermissionEngine {
   check(
     request: PermissionRequest,
   ): PermissionResult {
+    const result = this.evaluateCapability(request);
+
+    /*
+     * ----------------------------------------------------------
+     * Explicit human-review boundary
+     * ----------------------------------------------------------
+     * Only upgrade allowed capabilities to review so restricted
+     * tools, unknown capabilities, and invalid actions fail closed.
+     */
+    if (
+      result.action === "allow" &&
+      request.metadata?.requiresReview === true
+    ) {
+      return {
+        action: "review",
+        reason:
+          `Permission review required for tool: ${request.tool}`,
+        confidence: 0.5,
+      };
+    }
+
+    return result;
+  }
+
+  private evaluateCapability(
+    request: PermissionRequest,
+  ): PermissionResult {
 
     if (!request.agentId) {
       return {
@@ -128,24 +155,6 @@ export class PermissionEngine {
     const action = String(
       request.action ?? "",
     ).toLowerCase();
-
-    /*
-     * ----------------------------------------------------------
-     * Explicit human-review boundary
-     * ----------------------------------------------------------
-     */
-
-    const requiresReview =
-      request.metadata?.requiresReview === true;
-
-    if (requiresReview) {
-      return {
-        action: "review",
-        reason:
-          `Permission review required for tool: ${request.tool}`,
-        confidence: 0.5,
-      };
-    }
 
     /*
      * ----------------------------------------------------------

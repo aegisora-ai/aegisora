@@ -578,7 +578,7 @@ getEvidence() {
       throw new Error(`Cannot stop agent from terminal state: ${currentState}`);
     }
 
-    if ((agent as { status?: string }).status === "idle") {
+    if (currentState === "idle") {
       this.context.lifecycle.start(id);
     }
 
