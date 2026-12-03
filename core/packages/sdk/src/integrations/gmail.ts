@@ -126,6 +126,20 @@ function toSummary(m: GmailMessageSummary): GmailMessageSummary {
   };
 }
 
+function parseSendRequest(
+  input: unknown,
+  allowedDomains: Set<string> | undefined,
+): GmailSendRequest {
+  const args = asRecord(input, GMAIL_TOOL_NAMES.send);
+  const to = parseRecipients(args.to, "to", true);
+  const cc = parseRecipients(args.cc, "cc", false);
+  enforceDomains(to, allowedDomains, "to");
+  enforceDomains(cc, allowedDomains, "cc");
+  const subject = requireText(args.subject, "subject", MAX_SUBJECT, false);
+  const body = requireText(args.body, "body", MAX_BODY_SEND, true);
+  return { to, ...(cc.length ? { cc } : {}), subject, body };
+}
+
 /**
  * Build the Gmail tool set and its matching task contract. The result can be
  * passed directly to protectTools(runtime, gmailConnector(client, options)).
@@ -182,19 +196,10 @@ export function gmailConnector(client: GmailClient, options: GmailConnectorOptio
       name: GMAIL_TOOL_NAMES.send,
       description: "Send an email. Always requires human approval.",
       preflight(input: unknown): void {
-        const args = asRecord(input, GMAIL_TOOL_NAMES.send);
-        enforceDomains(parseRecipients(args.to, "to", true), domains, "to");
-        enforceDomains(parseRecipients(args.cc, "cc", false), domains, "cc");
+        parseSendRequest(input, domains);
       },
       async execute(input: unknown): Promise<unknown> {
-        const args = asRecord(input, GMAIL_TOOL_NAMES.send);
-        const to = parseRecipients(args.to, "to", true);
-        const cc = parseRecipients(args.cc, "cc", false);
-        enforceDomains(to, domains, "to");
-        enforceDomains(cc, domains, "cc");
-        const subject = requireText(args.subject, "subject", MAX_SUBJECT, false);
-        const body = requireText(args.body, "body", MAX_BODY_SEND, true);
-        const sent = await client.sendMessage({ to, ...(cc.length ? { cc } : {}), subject, body });
+        const sent = await client.sendMessage(parseSendRequest(input, domains));
         return { id: sent.id };
       },
     });

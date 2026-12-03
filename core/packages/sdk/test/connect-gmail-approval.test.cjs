@@ -75,3 +75,12 @@ test("approval: unknown or malformed approvalId never reaches Gmail", async () =
   await assert.rejects(() => env.send.execute(mail, { approvalId: "" }), /approvalId/i);
   assert.equal(env.count(), 0);
 });
+
+test("preflight: invalid subject or body is rejected before creating a pending approval", async () => {
+  const env = setup("gmail-preflight-subject-body-agent");
+  await assert.rejects(() => env.send.execute({ to: ["a@b.com"], subject: "", body: "Body" }), /subject is required/i);
+  await assert.rejects(() => env.send.execute({ to: ["a@b.com"], subject: "Bad\r\nHeader", body: "Body" }), /line breaks/i);
+  await assert.rejects(() => env.send.execute({ to: ["a@b.com"], subject: "Hello", body: "" }), /body is required/i);
+  assert.equal(env.engine.listPending().length, 0);
+  assert.equal(env.count(), 0);
+});
