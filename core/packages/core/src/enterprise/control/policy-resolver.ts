@@ -10,6 +10,12 @@ import type {
   ControlRequest,
 } from "./types";
 
+const EFFECT_PRECEDENCE = {
+  block: 3,
+  escalate: 2,
+  allow: 1,
+} as const;
+
 export class ControlPolicyResolver {
 
   constructor(
@@ -27,6 +33,9 @@ export class ControlPolicyResolver {
           request.workspaceId,
         state: "published",
       });
+
+    let bestMatched: PolicyResolution | null = null;
+    let bestDefault: PolicyResolution | null = null;
 
     for (const policy of candidates) {
 
@@ -53,25 +62,46 @@ export class ControlPolicyResolver {
           continue;
         }
 
-        return {
+        const candidate: PolicyResolution = {
           policy,
           version,
           matched: true,
           effect: rule.effect,
         };
+
+        if (
+          !bestMatched ||
+          EFFECT_PRECEDENCE[rule.effect] >
+            EFFECT_PRECEDENCE[bestMatched.effect!]
+        ) {
+          bestMatched = candidate;
+        }
       }
 
-      if (
-        version.document.defaultEffect
-      ) {
-        return {
+      if (version.document.defaultEffect) {
+        const fallback: PolicyResolution = {
           policy,
           version,
           matched: false,
-          effect:
-            version.document.defaultEffect,
+          effect: version.document.defaultEffect,
         };
+
+        if (
+          !bestDefault ||
+          EFFECT_PRECEDENCE[version.document.defaultEffect] >
+            EFFECT_PRECEDENCE[bestDefault.effect!]
+        ) {
+          bestDefault = fallback;
+        }
       }
+    }
+
+    if (bestMatched) {
+      return bestMatched;
+    }
+
+    if (bestDefault) {
+      return bestDefault;
     }
 
     return {
