@@ -46,13 +46,14 @@ export class EnterpriseApprovalResolutionSync {
         input.runtimeApprovalId,
       );
 
-    const runtimeRecord =
-      this.runtime.approve({
-        approvalId:
-          pair.runtime.approvalId,
-        actorId:
-          input.actorId,
-      });
+    if (
+      pair.runtime.agentId.trim() ===
+      input.actorId.trim()
+    ) {
+      throw new Error(
+        "Separation of duties: the requester cannot approve their own request.",
+      );
+    }
 
     const enterpriseRecord =
       this.bridge.approve({
@@ -64,6 +65,14 @@ export class EnterpriseApprovalResolutionSync {
           input.actorId,
         reason:
           input.reason,
+      });
+
+    const runtimeRecord =
+      this.runtime.approve({
+        approvalId:
+          pair.runtime.approvalId,
+        actorId:
+          input.actorId,
       });
 
     return {
@@ -91,22 +100,22 @@ export class EnterpriseApprovalResolutionSync {
         input.runtimeApprovalId,
       );
 
-    const runtimeRecord =
-      this.runtime.reject({
-        approvalId:
-          pair.runtime.approvalId,
-        actorId:
-          input.actorId,
-        reason:
-          input.reason,
-      });
-
     const enterpriseRecord =
       this.bridge.reject({
         workspaceId:
           input.workspaceId,
         runtimeApprovalId:
           input.runtimeApprovalId,
+        actorId:
+          input.actorId,
+        reason:
+          input.reason,
+      });
+
+    const runtimeRecord =
+      this.runtime.reject({
+        approvalId:
+          pair.runtime.approvalId,
         actorId:
           input.actorId,
         reason:
@@ -135,11 +144,6 @@ export class EnterpriseApprovalResolutionSync {
         input.runtimeApprovalId,
       );
 
-    const runtimeRecord =
-      this.runtime.expire(
-        pair.runtime.approvalId,
-      );
-
     const enterpriseRecord =
       this.bridge.expire({
         workspaceId:
@@ -151,6 +155,11 @@ export class EnterpriseApprovalResolutionSync {
         reason:
           input.reason,
       });
+
+    const runtimeRecord =
+      this.runtime.expire(
+        pair.runtime.approvalId,
+      );
 
     return {
       runtimeApprovalId:

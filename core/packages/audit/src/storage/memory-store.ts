@@ -8,6 +8,6 @@ export class MemoryAuditStore {
   }
 
   async list(): Promise<AuditEvent[]> {
-    return this.events;
+    return [...this.events];
   }
 }

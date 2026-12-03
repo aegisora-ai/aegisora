@@ -21,11 +21,11 @@ export class AuditLogger {
 
   async record(input: AuditInput): Promise<AuditEvent> {
     const event: AuditEvent = {
+      ...input,
+
       id: randomUUID(),
 
       timestamp: new Date(),
-
-      ...input,
     };
 
     await this.store.save(event);
