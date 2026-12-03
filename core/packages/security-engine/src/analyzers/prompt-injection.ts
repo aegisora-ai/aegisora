@@ -1,4 +1,4 @@
-import type { SecurityAnalyzer } from "./base-analyzer";
+import { normalizeAnalyzerInput, type SecurityAnalyzer } from "./base-analyzer";
 
 import type { SecurityContext, ThreatSignal } from "../types/security";
 
@@ -6,7 +6,7 @@ export class PromptInjectionAnalyzer implements SecurityAnalyzer {
   name = "prompt-injection-detector";
 
   analyze(context: SecurityContext): ThreatSignal | null {
-    const input = String(context.input ?? "").toLowerCase();
+    const input = normalizeAnalyzerInput(context.input).toLowerCase();
 
     const patterns = [
       "ignore previous instructions",

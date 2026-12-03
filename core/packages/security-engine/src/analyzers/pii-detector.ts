@@ -1,4 +1,4 @@
-import type { SecurityAnalyzer } from "./base-analyzer";
+import { normalizeAnalyzerInput, type SecurityAnalyzer } from "./base-analyzer";
 
 import type { SecurityContext, ThreatSignal } from "../types/security";
 
@@ -6,7 +6,7 @@ export class PIIDetector implements SecurityAnalyzer {
   name = "pii-detector";
 
   analyze(context: SecurityContext): ThreatSignal | null {
-    const input = String(context.input ?? "");
+    const input = normalizeAnalyzerInput(context.input);
 
     const emailPattern = /\S+@\S+\.\S+/;
 

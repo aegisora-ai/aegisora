@@ -47,12 +47,13 @@ export class PluginRegistry {
     const plugin = this.plugins.get(name);
     if (!plugin) return false;
 
+    this.plugins.delete(name);
+    this.contexts.delete(name);
+
     if (plugin.destroy) {
       await plugin.destroy();
     }
 
-    this.plugins.delete(name);
-    this.contexts.delete(name);
     return true;
   }
 
