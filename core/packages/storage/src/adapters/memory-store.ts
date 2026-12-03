@@ -59,16 +59,16 @@ export class MemoryStore implements StorageAdapter {
 
           if (
             query.agentId !== undefined &&
-            ("agentId" in record) &&
-            record.agentId !== query.agentId
+            (!("agentId" in record) ||
+              record.agentId !== query.agentId)
           ) {
             return false;
           }
 
           if (
             query.requestId !== undefined &&
-            ("requestId" in record) &&
-            record.requestId !== query.requestId
+            (!("requestId" in record) ||
+              record.requestId !== query.requestId)
           ) {
             return false;
           }

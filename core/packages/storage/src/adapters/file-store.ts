@@ -14,9 +14,20 @@ import type {
 
 export class FileStore implements StorageAdapter {
 
+  private writeQueue: Promise<void> = Promise.resolve();
+
   constructor(
     private readonly filePath: string,
   ) {}
+
+  private enqueueWrite<R>(fn: () => Promise<R>): Promise<R> {
+    const next = this.writeQueue.then(fn, fn);
+    this.writeQueue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
 
   private async readRecords():
     Promise<StorageRecord[]> {
@@ -96,27 +107,28 @@ export class FileStore implements StorageAdapter {
   async save<T extends StorageRecord>(
     record: T,
   ): Promise<T> {
+    return this.enqueueWrite(async () => {
+      const records =
+        await this.readRecords();
 
-    const records =
-      await this.readRecords();
+      const index =
+        records.findIndex(
+          (item) =>
+            item.id === record.id,
+        );
 
-    const index =
-      records.findIndex(
-        (item) =>
-          item.id === record.id,
+      if (index >= 0) {
+        records[index] = record;
+      } else {
+        records.push(record);
+      }
+
+      await this.writeRecords(
+        records,
       );
 
-    if (index >= 0) {
-      records[index] = record;
-    } else {
-      records.push(record);
-    }
-
-    await this.writeRecords(
-      records,
-    );
-
-    return record;
+      return record;
+    });
   }
 
   async find<T extends StorageRecord>(
@@ -139,16 +151,16 @@ export class FileStore implements StorageAdapter {
 
           if (
             query.agentId !== undefined &&
-            ("agentId" in record) &&
-            record.agentId !== query.agentId
+            (!("agentId" in record) ||
+              record.agentId !== query.agentId)
           ) {
             return false;
           }
 
           if (
             query.requestId !== undefined &&
-            ("requestId" in record) &&
-            record.requestId !== query.requestId
+            (!("requestId" in record) ||
+              record.requestId !== query.requestId)
           ) {
             return false;
           }
@@ -174,26 +186,27 @@ export class FileStore implements StorageAdapter {
   async delete(
     id: string,
   ): Promise<boolean> {
+    return this.enqueueWrite(async () => {
+      const records =
+        await this.readRecords();
 
-    const records =
-      await this.readRecords();
+      const next =
+        records.filter(
+          (item) => item.id !== id,
+        );
 
-    const next =
-      records.filter(
-        (item) => item.id !== id,
+      if (
+        next.length ===
+        records.length
+      ) {
+        return false;
+      }
+
+      await this.writeRecords(
+        next,
       );
 
-    if (
-      next.length ===
-      records.length
-    ) {
-      return false;
-    }
-
-    await this.writeRecords(
-      next,
-    );
-
-    return true;
+      return true;
+    });
   }
 }

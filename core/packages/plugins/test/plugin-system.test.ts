@@ -52,6 +52,41 @@ async function main() {
   assert.equal(registry.has("broken-plugin"), false);
   console.log("Initialization rollback: PASS");
 
+  console.log("[E] Unregistering plugin with throwing destroy() and concurrent unregister()...");
+  const failingDestroyPlugin = {
+    name: "failing-destroy-plugin",
+    version: "1.0.0",
+    type: "SECURITY" as const,
+    async initialize() {},
+    async destroy() {
+      throw new Error("destroy failed");
+    },
+  };
+  await loader.load(failingDestroyPlugin);
+  await assert.rejects(() => registry.unregister("failing-destroy-plugin"), /destroy failed/);
+  assert.equal(registry.has("failing-destroy-plugin"), false);
+  assert.equal(registry.getContext("failing-destroy-plugin"), undefined);
+
+  let destroyCount = 0;
+  const slowDestroyPlugin = {
+    name: "slow-destroy-plugin",
+    version: "1.0.0",
+    type: "SECURITY" as const,
+    async initialize() {},
+    async destroy() {
+      destroyCount++;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    },
+  };
+  await loader.load(slowDestroyPlugin);
+  const [r1, r2] = await Promise.all([
+    registry.unregister("slow-destroy-plugin"),
+    registry.unregister("slow-destroy-plugin"),
+  ]);
+  assert.deepEqual([r1, r2], [true, false]);
+  assert.equal(destroyCount, 1);
+  console.log("Unregister cleanup & concurrency: PASS");
+
   console.log("\nPLUGIN SYSTEM TEST: PASS");
 }
 
