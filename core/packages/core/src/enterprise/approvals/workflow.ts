@@ -316,7 +316,9 @@ export class EnterpriseApprovalWorkflow {
   ): Promise<void> {
 
     if (!this.membershipResolver) {
-      return;
+      throw new Error(
+        "FORBIDDEN: Membership resolver is required to authorize approval resolution.",
+      );
     }
 
     const result =

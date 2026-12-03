@@ -208,6 +208,9 @@ export class EnterpriseRuntimeApprovalBridge {
 
           runtimeApprovalId:
             runtime.approvalId,
+
+          runtimeTool:
+            runtime.request.tool,
         },
       });
 
@@ -396,8 +399,13 @@ export class EnterpriseRuntimeApprovalBridge {
       );
     }
 
+    const expectedTool =
+      typeof record.metadata?.runtimeTool === "string"
+        ? record.metadata.runtimeTool
+        : record.resource;
+
     if (
-      record.resource !==
+      expectedTool !==
       input.tool
     ) {
       mismatches.push(
