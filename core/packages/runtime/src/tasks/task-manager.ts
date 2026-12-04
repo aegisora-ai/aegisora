@@ -78,6 +78,16 @@ id:string
 const task =
 this.get(id);
 
+if(
+task.status !== "idle"
+){
+
+throw new Error(
+`Cannot start task ${id} in status: ${task.status}`
+);
+
+}
+
 
 task.status =
 "running";
@@ -101,6 +111,17 @@ result:unknown
 
 const task =
 this.get(id);
+
+if(
+task.status === "completed" ||
+task.status === "failed"
+){
+
+throw new Error(
+`Cannot complete task ${id} in status: ${task.status}`
+);
+
+}
 
 
 task.status =
