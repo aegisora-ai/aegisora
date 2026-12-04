@@ -15,15 +15,15 @@ new MemoryStore()
 
 ){}
 
-remember(
+private createEntry(
+id:string,
 agentId:string,
 content:unknown
-){
+):MemoryEntry{
 
-const entry:MemoryEntry={
+return {
 
-id:
-crypto.randomUUID(),
+id,
 
 agentId,
 
@@ -36,6 +36,19 @@ createdAt:
 new Date()
 
 };
+
+}
+
+remember(
+agentId:string,
+content:unknown
+){
+
+const entry=this.createEntry(
+crypto.randomUUID(),
+agentId,
+content
+);
 
 this.store.add(
 entry
@@ -50,12 +63,14 @@ id:string,
 content:unknown
 ){
 
-return this.remember(
-"default",
-{
+const entry=this.createEntry(
 id,
+"default",
 content
-}
+);
+
+return this.store.add(
+entry
 );
 
 }
