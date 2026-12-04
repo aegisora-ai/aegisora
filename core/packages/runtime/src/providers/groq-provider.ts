@@ -28,16 +28,21 @@ export class GroqProvider extends BaseProvider {
       );
     }
 
+    const messages = [
+      ...(request.systemPrompt !== undefined
+        ? [{ role: "system" as const, content: request.systemPrompt }]
+        : []),
+      {
+        role: "user" as const,
+        content: request.prompt,
+      },
+    ];
+
     const result = await this.client.post<GroqResponse>(
       "https://api.groq.com/openai/v1/chat/completions",
       {
         model: request.model,
-        messages: [
-          {
-            role: "user",
-            content: request.prompt,
-          },
-        ],
+        messages,
         temperature: request.temperature ?? 0.7,
         max_tokens: request.maxTokens ?? 1000,
       },

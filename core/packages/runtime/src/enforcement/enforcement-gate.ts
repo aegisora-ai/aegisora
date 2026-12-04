@@ -1593,77 +1593,97 @@ private authorityExecutionWorkspaceResolver?: (
     }
 
     if (approvalResume) {
-
-      if (
-        this.enterpriseApprovalConfig &&
-        this.enterpriseBridge
-      ) {
-
-        const enterprise =
+      try {
+        if (
+          this.enterpriseApprovalConfig &&
           this.enterpriseBridge
-            .getByRuntimeApprovalId(
-              this.enterpriseApprovalConfig.workspaceId,
-              approvalResume.approvalId,
-            );
+        ) {
 
-        if (!enterprise) {
-          throw new Error(
-            "Enterprise approval binding not found.",
-          );
+          const enterprise =
+            this.enterpriseBridge
+              .getByRuntimeApprovalId(
+                this.enterpriseApprovalConfig.workspaceId,
+                approvalResume.approvalId,
+              );
+
+          if (!enterprise) {
+            throw new Error(
+              "Enterprise approval binding not found.",
+            );
+          }
+
+          this.enterpriseBridge.consume({
+
+            workspaceId:
+              this.enterpriseApprovalConfig.workspaceId,
+
+            runtimeApprovalId:
+              approvalResume.approvalId,
+
+            executionId:
+              approvalResume.executionId,
+          });
+
+          metadata.enterpriseApprovalId =
+            enterprise.approvalId;
+
+          metadata.runtimeApprovalId =
+            enterprise.runtimeApprovalId;
         }
 
-        this.enterpriseBridge.consume({
-
-          workspaceId:
-            this.enterpriseApprovalConfig.workspaceId,
-
-          runtimeApprovalId:
+        this.approvals.consume({
+          approvalId:
             approvalResume.approvalId,
+
+          agentId:
+            request.agentId,
+
+          action:
+            request.action,
+
+          traceId:
+            approvalResume.traceId,
+
+          decisionId:
+            approvalResume.decisionId,
 
           executionId:
             approvalResume.executionId,
+
+          request: {
+            resourceType:
+              request.resourceType,
+
+            tool:
+              request.tool,
+
+            input:
+              request.input,
+          },
         });
 
-        metadata.enterpriseApprovalId =
-          enterprise.approvalId;
-
-        metadata.runtimeApprovalId =
-          enterprise.runtimeApprovalId;
+        metadata.approvalId =
+          approvalResume.approvalId;
+      } catch (error) {
+        return this.complete(
+          request,
+          metadata,
+          {
+            decision: "BLOCK",
+            reason:
+              error instanceof Error
+                ? error.message
+                : "Approval consumption failed.",
+            riskScore: 100,
+            threats,
+            permission: permission.action,
+            policy: "allow",
+            security: "allow",
+          },
+          "prevented",
+          "not_attempted",
+        );
       }
-
-      this.approvals.consume({
-        approvalId:
-          approvalResume.approvalId,
-
-        agentId:
-          request.agentId,
-
-        action:
-          request.action,
-
-        traceId:
-          approvalResume.traceId,
-
-        decisionId:
-          approvalResume.decisionId,
-
-        executionId:
-          approvalResume.executionId,
-
-        request: {
-          resourceType:
-            request.resourceType,
-
-          tool:
-            request.tool,
-
-          input:
-            request.input,
-        },
-      });
-
-      metadata.approvalId =
-        approvalResume.approvalId;
     }
 
     return this.complete(

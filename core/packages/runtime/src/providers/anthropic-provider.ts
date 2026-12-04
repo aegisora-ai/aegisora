@@ -38,6 +38,9 @@ export class AnthropicProvider extends BaseProvider {
           model: request.model,
           max_tokens: request.maxTokens ?? 1000,
           temperature: request.temperature ?? 0.7,
+          ...(request.systemPrompt !== undefined
+            ? { system: request.systemPrompt }
+            : {}),
           messages: [
             {
               role: "user",
