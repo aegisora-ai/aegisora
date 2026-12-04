@@ -85,6 +85,14 @@ throw new Error(
 
 }
 
+if(task.status !== "idle"){
+
+throw new Error(
+`Cannot start supervision task ${id} in status: ${task.status}`
+);
+
+}
+
 
 task.status =
 "running";
@@ -115,6 +123,14 @@ if(!task){
 
 throw new Error(
 "Supervision task not found"
+);
+
+}
+
+if(task.status === "completed"){
+
+throw new Error(
+`Cannot complete supervision task ${id} in status: ${task.status}`
 );
 
 }

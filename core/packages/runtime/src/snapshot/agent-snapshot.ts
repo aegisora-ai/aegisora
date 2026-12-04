@@ -101,11 +101,11 @@ events.length,
 
 
 risk:
-risks.length>0
-?
-risks[0]!.level
-:
-"low",
+risks.some(r => r!.level === "high")
+? "high"
+: risks.some(r => r!.level === "medium")
+? "medium"
+: "low",
 
 
 lastActivity:
