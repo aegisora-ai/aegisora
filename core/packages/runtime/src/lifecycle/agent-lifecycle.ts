@@ -11,6 +11,13 @@ constructor(
 private context:RuntimeContext
 ){}
 
+private requireAgent(id: string): void {
+  const agent = this.context.agentRegistry.getById(id);
+  if (!agent) {
+    throw new Error(`Agent not found: ${id}`);
+  }
+}
+
 
 
 create(
@@ -57,6 +64,7 @@ start(
 id:string
 ){
 
+this.requireAgent(id);
 
 this.context.agentRegistry.updateStatus(
 id,
@@ -94,6 +102,7 @@ complete(
 id:string
 ){
 
+this.requireAgent(id);
 
 this.context.agentRegistry.updateStatus(
 id,
@@ -132,6 +141,7 @@ id:string,
 reason:string
 ){
 
+this.requireAgent(id);
 
 this.context.agentRegistry.updateStatus(
 id,
@@ -170,6 +180,8 @@ reason
 stop(
 id: string
 ){
+
+this.requireAgent(id);
 
 this.context.agentRegistry.updateStatus(
 id,
