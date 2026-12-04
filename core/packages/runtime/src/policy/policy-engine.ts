@@ -17,19 +17,30 @@ interface ToolEventPayload {
   tool?: string;
 }
 
-function isToolEventPayload(
-  payload: unknown,
-): payload is ToolEventPayload {
-  if (typeof payload !== "object" || payload === null) {
-    return false;
+function normalizeToolName(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
   }
 
-  const value = (payload as Record<string, unknown>).tool;
+  const normalized = value.trim().toLowerCase();
+  return normalized.length > 0 ? normalized : undefined;
+}
 
-  return (
-    typeof value === "undefined" ||
-    typeof value === "string"
-  );
+function getMetadataTool(container: unknown): string | undefined {
+  if (
+    typeof container !== "object" ||
+    container === null ||
+    !("metadata" in container)
+  ) {
+    return undefined;
+  }
+
+  const metadata = (container as Record<string, unknown>).metadata;
+  if (typeof metadata !== "object" || metadata === null) {
+    return undefined;
+  }
+
+  return normalizeToolName((metadata as Record<string, unknown>).tool);
 }
 
 export class RuntimePolicyEngine {
@@ -42,32 +53,42 @@ export class RuntimePolicyEngine {
   ];
 
   evaluate(event: RuntimeEvent): PolicyDecision {
-    const payloadTool = isToolEventPayload(event.payload)
-      ? event.payload.tool
-      : undefined;
-
-    const metadata =
+    if (
       typeof event.payload === "object" &&
       event.payload !== null &&
-      "metadata" in event.payload &&
-      typeof (event.payload as Record<string, unknown>).metadata === "object" &&
-      (event.payload as Record<string, unknown>).metadata !== null
-        ? ((event.payload as Record<string, unknown>).metadata as Record<string, unknown>)
+      "tool" in event.payload
+    ) {
+      const rawTool = (event.payload as Record<string, unknown>).tool;
+      if (rawTool !== undefined && typeof rawTool !== "string") {
+        return {
+          allowed: false,
+          reason: "Policy blocked invalid non-string tool identifier",
+        };
+      }
+    }
+
+    const payloadTool =
+      typeof event.payload === "object" && event.payload !== null
+        ? normalizeToolName((event.payload as Record<string, unknown>).tool)
         : undefined;
 
-    const metadataTool =
-      typeof metadata?.tool === "string"
-        ? metadata.tool
-        : undefined;
+    const payloadMetadataTool = getMetadataTool(event.payload);
+    const eventMetadataTool = getMetadataTool(event);
 
     for (const rule of this.rules) {
+      const ruleTool = normalizeToolName(rule.tool);
       if (
-        (rule.tool === payloadTool || rule.tool === metadataTool) &&
-        rule.action === "block"
+        ruleTool !== undefined &&
+        rule.action === "block" &&
+        (ruleTool === payloadTool ||
+          ruleTool === payloadMetadataTool ||
+          ruleTool === eventMetadataTool)
       ) {
         return {
           allowed: false,
-          reason: "Policy blocked tool: " + (payloadTool ?? metadataTool ?? "unknown"),
+          reason:
+            "Policy blocked tool: " +
+            (payloadTool ?? payloadMetadataTool ?? eventMetadataTool ?? "unknown"),
         };
       }
     }
