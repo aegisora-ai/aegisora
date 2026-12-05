@@ -730,6 +730,18 @@ const binding =
       );
     }
 
+    const protectedPolicy =
+      this.#protectedPoliciesByTool.get(name);
+
+    if (
+      protectedPolicy?.expiresAtMs !== undefined &&
+      Date.now() >= protectedPolicy.expiresAtMs
+    ) {
+      throw new Error(
+        `[ENFORCEMENT:BLOCK] Task contract expired: ${protectedPolicy.contractId}`,
+      );
+    }
+
     return binding;
   }
 

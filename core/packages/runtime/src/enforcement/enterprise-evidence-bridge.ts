@@ -68,14 +68,18 @@ export class EnterpriseEvidenceRuntimeBridge {
       input.metadata ?? {};
 
     const policyVersion =
-      typeof metadata.policyVersion === "number"
-        ? metadata.policyVersion
-        : input.policyVersion;
+      input.policyVersion !== undefined
+        ? input.policyVersion
+        : typeof metadata.policyVersion === "number"
+          ? metadata.policyVersion
+          : undefined;
 
     const approvalId =
-      typeof metadata.approvalId === "string"
-        ? metadata.approvalId
-        : input.approvalId;
+      input.approvalId !== undefined
+        ? input.approvalId
+        : typeof metadata.approvalId === "string"
+          ? metadata.approvalId
+          : undefined;
 
     return this.writer.create({
       evidenceId:

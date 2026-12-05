@@ -143,6 +143,40 @@ export function evaluateToolSecurity(
   }
 
   if (
+    !Number.isFinite(policy.maxRiskScore) ||
+    policy.maxRiskScore < 0 ||
+    policy.maxRiskScore > 100
+  ) {
+    return Object.freeze({
+      decision: "BLOCK",
+      allowed: false,
+      reason:
+        "Tool security policy maxRiskScore is invalid.",
+      toolId: context.toolId,
+      workspaceId: context.workspaceId,
+      agentId: context.agentId,
+      riskScore: context.riskScore,
+    });
+  }
+
+  if (
+    !policy.allowedToolIds.includes(
+      context.toolId,
+    )
+  ) {
+    return Object.freeze({
+      decision: "BLOCK",
+      allowed: false,
+      reason:
+        "Tool is not allowlisted by workspace policy.",
+      toolId: context.toolId,
+      workspaceId: context.workspaceId,
+      agentId: context.agentId,
+      riskScore: context.riskScore,
+    });
+  }
+
+  if (
     policy.escalationToolIds?.includes(
       context.toolId,
     )
@@ -168,23 +202,6 @@ export function evaluateToolSecurity(
       allowed: false,
       reason:
         "Tool risk score exceeds workspace threshold.",
-      toolId: context.toolId,
-      workspaceId: context.workspaceId,
-      agentId: context.agentId,
-      riskScore: context.riskScore,
-    });
-  }
-
-  if (
-    !policy.allowedToolIds.includes(
-      context.toolId,
-    )
-  ) {
-    return Object.freeze({
-      decision: "BLOCK",
-      allowed: false,
-      reason:
-        "Tool is not allowlisted by workspace policy.",
       toolId: context.toolId,
       workspaceId: context.workspaceId,
       agentId: context.agentId,
