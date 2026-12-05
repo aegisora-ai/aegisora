@@ -127,7 +127,13 @@ const server = http.createServer(async (req, res) => {
       const rec = client.approvals.approve({ approvalId: body.approvalId, credential: token });
       const input = inputs.get(body.approvalId);
       let sent = null;
-      if (input) { sent = await sendTool.execute(input, { approvalId: body.approvalId }); inputs.delete(body.approvalId); }
+      if (input) {
+        try {
+          sent = await sendTool.execute(input, { approvalId: body.approvalId });
+        } finally {
+          inputs.delete(body.approvalId);
+        }
+      }
       return sendJson(res, 200, { status: rec.status, sent });
     }
     if (url.pathname === "/api/reject") {

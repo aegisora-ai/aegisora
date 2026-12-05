@@ -97,7 +97,19 @@ export class CollaborationManager {
       team,
     );
 
-    return team;
+    return this.cloneTeam(team);
+  }
+
+  private cloneTeam(team: AgentTeam): AgentTeam {
+    return {
+      ...team,
+      members: [...team.members],
+      createdAt: new Date(team.createdAt.getTime()),
+    };
+  }
+
+  private cloneTask(task: CollaborationTask): CollaborationTask {
+    return { ...task };
   }
 
   async assignTask(
@@ -158,7 +170,7 @@ export class CollaborationManager {
       task,
     );
 
-    return task;
+    return this.cloneTask(task);
   }
 
   async completeTask(
@@ -212,23 +224,37 @@ export class CollaborationManager {
 
     this.assertAllowed(enforcement);
 
-    task.status = "completed";
-    task.result = result;
+    const latestTask = this.tasks.get(taskId);
+    if (!latestTask) {
+      throw new Error("Task not found");
+    }
 
-    return task;
+    if (latestTask.status === "completed") {
+      throw new Error(
+        `Task ${taskId} is already completed.`,
+      );
+    }
+
+    latestTask.status = "completed";
+    latestTask.result = result;
+
+    return this.cloneTask(latestTask);
   }
 
   getTeam(id: string) {
-    return this.teams.get(id);
+    const team = this.teams.get(id);
+    return team ? this.cloneTeam(team) : undefined;
   }
 
   getTask(id: string) {
-    return this.tasks.get(id);
+    const task = this.tasks.get(id);
+    return task ? this.cloneTask(task) : undefined;
   }
 
   tasksList() {
     return Array.from(
       this.tasks.values(),
+      (task) => this.cloneTask(task),
     );
   }
 }
