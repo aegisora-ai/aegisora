@@ -108,11 +108,19 @@ export function hasWorkspacePermission(
   role: WorkspaceRole,
   permission: WorkspacePermission,
 ): boolean {
+  if (!Object.prototype.hasOwnProperty.call(ROLE_PERMISSIONS, role)) {
+    return false;
+  }
+
   return ROLE_PERMISSIONS[role].has(permission);
 }
 
 export function permissionsForRole(
   role: WorkspaceRole,
 ): readonly WorkspacePermission[] {
+  if (!Object.prototype.hasOwnProperty.call(ROLE_PERMISSIONS, role)) {
+    return [];
+  }
+
   return [...ROLE_PERMISSIONS[role]];
 }

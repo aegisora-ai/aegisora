@@ -41,7 +41,9 @@ export class EnterpriseRecoveryEngine {
       acceptingExecution:
         nextState === "SAFE_MODE"
           ? false
-          : snapshot.acceptingExecution,
+          : nextState === "HEALTHY" || nextState === "DEGRADED"
+            ? true
+            : snapshot.acceptingExecution,
       updatedAt: new Date().toISOString(),
     });
   }

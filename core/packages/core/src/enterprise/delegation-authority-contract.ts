@@ -518,40 +518,6 @@ export class DelegationAuthorityContractEngine {
         contract.contractId,
     };
 
-    const normalizedScope =
-      normalizeScope(
-        contract.scope,
-      );
-
-    const contractWithoutHash = {
-      workspaceId:
-        contract.workspaceId,
-      contractId:
-        contract.contractId,
-      issuerAgentId:
-        contract.issuerAgentId,
-      delegateAgentId:
-        contract.delegateAgentId,
-      taskId:
-        contract.taskId,
-      scope:
-        normalizedScope,
-      issuedAt:
-        new Date(
-          contract.issuedAt,
-        ).toISOString(),
-      expiresAt:
-        new Date(
-          contract.expiresAt,
-        ).toISOString(),
-      maxDelegationDepth:
-        contract.maxDelegationDepth,
-      allowFurtherDelegation:
-        contract.allowFurtherDelegation,
-      requiresHumanApproval:
-        contract.requiresHumanApproval,
-    };
-
     const reasonCodes: DelegationAuthorityReasonCode[] =
       [];
     const reasons: string[] = [];
@@ -598,6 +564,67 @@ export class DelegationAuthorityContractEngine {
             ?.observedDelegationDepth ??
           0,
       };
+    };
+
+    let normalizedScope: DelegationAuthorityScope;
+    try {
+      normalizedScope =
+        normalizeScope(
+          contract.scope,
+        );
+    } catch (error) {
+      return block(
+        "HASH_MISMATCH",
+        error instanceof Error
+          ? error.message
+          : "contract scope is malformed",
+      );
+    }
+
+    const issuedAtMs = Date.parse(
+      contract.issuedAt,
+    );
+    const expiresAtMs = Date.parse(
+      contract.expiresAt,
+    );
+
+    if (
+      !Number.isFinite(issuedAtMs) ||
+      !Number.isFinite(expiresAtMs)
+    ) {
+      return block(
+        "NOT_ACTIVE",
+        "contract timestamps are invalid",
+      );
+    }
+
+    const contractWithoutHash = {
+      workspaceId:
+        contract.workspaceId,
+      contractId:
+        contract.contractId,
+      issuerAgentId:
+        contract.issuerAgentId,
+      delegateAgentId:
+        contract.delegateAgentId,
+      taskId:
+        contract.taskId,
+      scope:
+        normalizedScope,
+      issuedAt:
+        new Date(
+          issuedAtMs,
+        ).toISOString(),
+      expiresAt:
+        new Date(
+          expiresAtMs,
+        ).toISOString(),
+      maxDelegationDepth:
+        contract.maxDelegationDepth,
+      allowFurtherDelegation:
+        contract.allowFurtherDelegation,
+      requiresHumanApproval:
+        contract.requiresHumanApproval,
     };
 
     if (
