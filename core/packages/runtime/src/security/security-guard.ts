@@ -11,6 +11,67 @@ export interface SecurityResult {
   reason: string;
 }
 
+function extractSearchableText(
+  value: unknown,
+  seen = new Set<object>(),
+): string {
+  if (typeof value === "string") {
+    return value;
+  }
+
+  if (value === null || value === undefined) {
+    return "";
+  }
+
+  if (typeof value !== "object") {
+    return String(value);
+  }
+
+  if (seen.has(value)) {
+    return "";
+  }
+  seen.add(value);
+
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? "Invalid Date" : value.toISOString();
+  }
+
+  if (value instanceof RegExp) {
+    return value.source;
+  }
+
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => extractSearchableText(item, seen))
+      .filter(Boolean)
+      .join(" ");
+  }
+
+  if (value instanceof Set) {
+    return [...value]
+      .map((item) => extractSearchableText(item, seen))
+      .filter(Boolean)
+      .join(" ");
+  }
+
+  if (value instanceof Map) {
+    return [...value.entries()]
+      .map(
+        ([k, v]) =>
+          `${extractSearchableText(k, seen)} ${extractSearchableText(v, seen)}`.trim(),
+      )
+      .filter(Boolean)
+      .join(" ");
+  }
+
+  return Object.entries(value as Record<string, unknown>)
+    .map(
+      ([k, v]) => `${k} ${extractSearchableText(v, seen)}`.trim(),
+    )
+    .filter(Boolean)
+    .join(" ");
+}
+
 export class SecurityGuard {
   check(
     event: RuntimeEvent,
@@ -33,16 +94,7 @@ if (
   };
 }
 
-const input =
-  typeof rawInput === "string"
-    ? rawInput
-    : (() => {
-        try {
-          return JSON.stringify(rawInput);
-        } catch {
-          return String(rawInput);
-        }
-      })();
+const input = extractSearchableText(rawInput);
 
     const normalized = input
       .toLowerCase()

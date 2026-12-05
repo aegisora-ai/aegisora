@@ -631,6 +631,58 @@ export class ApprovalEngine {
       ];
     }
 
+    if (value instanceof Date) {
+      return [
+        "date",
+        Number.isNaN(value.getTime())
+          ? "Invalid Date"
+          : value.toISOString(),
+      ];
+    }
+
+    if (value instanceof RegExp) {
+      return ["regexp", value.source, value.flags];
+    }
+
+    if (value instanceof Set) {
+      return [
+        "set",
+        [...value]
+          .map((item) => this.canonicalize(item))
+          .sort((a, b) =>
+            JSON.stringify(a).localeCompare(JSON.stringify(b)),
+          ),
+      ];
+    }
+
+    if (value instanceof Map) {
+      return [
+        "map",
+        [...value.entries()]
+          .map(([k, v]) => [
+            this.canonicalize(k),
+            this.canonicalize(v),
+          ])
+          .sort((a, b) =>
+            JSON.stringify(a[0]).localeCompare(JSON.stringify(b[0])),
+          ),
+      ];
+    }
+
+    if (ArrayBuffer.isView(value)) {
+      return [
+        "typedarray",
+        value.constructor.name,
+        [
+          ...new Uint8Array(
+            value.buffer,
+            value.byteOffset,
+            value.byteLength,
+          ),
+        ],
+      ];
+    }
+
     if (typeof value === "object") {
       const object =
         value as Record<
