@@ -51,6 +51,16 @@ function clampRiskScore(value: number): number {
   return Math.max(0, Math.min(100, value));
 }
 
+function isValidDecision(
+  decision: unknown,
+): decision is PluginAnalysisResult["decision"] {
+  return (
+    decision === "ALLOW" ||
+    decision === "ESCALATE" ||
+    decision === "BLOCK"
+  );
+}
+
 export class PluginsMiddleware implements RuntimeMiddleware {
   name = "plugins";
 
@@ -98,14 +108,20 @@ export class PluginsMiddleware implements RuntimeMiddleware {
           },
         );
 
+        const validDecision = isValidDecision(result?.decision);
+
         results.push({
           plugin: plugin.name,
           version: plugin.version,
           type: plugin.type,
-          decision: result.decision,
-          riskScore: clampRiskScore(result.riskScore),
-          reason: result.reason,
-          metadata: result.metadata,
+          decision: validDecision ? result.decision : "BLOCK",
+          riskScore: validDecision ? clampRiskScore(result.riskScore) : 100,
+          reason: validDecision
+            ? result.reason
+            : `Invalid plugin decision from ${plugin.name}: ${String(result?.decision)}`,
+          metadata: validDecision
+            ? result.metadata
+            : { ...result?.metadata, invalidDecision: true },
         });
       } catch (error) {
         const reason =
@@ -144,8 +160,10 @@ export class PluginsMiddleware implements RuntimeMiddleware {
       0,
     );
 
+    const baseRiskScore = clampRiskScore(context.riskScore);
+
     context.riskScore = Math.max(
-      context.riskScore,
+      baseRiskScore,
       riskScore,
     );
 
