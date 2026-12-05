@@ -8,7 +8,7 @@ export class PluginRegistry {
   private readonly plugins = new Map<string, AegisoraPlugin>();
   private readonly contexts = new Map<string, PluginContext>();
 
-  register(plugin: AegisoraPlugin): PluginContext {
+  createContext(plugin: AegisoraPlugin): PluginContext {
     this.validate(plugin);
 
     if (this.plugins.has(plugin.name)) {
@@ -16,12 +16,15 @@ export class PluginRegistry {
     }
 
     const permissions = [...new Set(plugin.permissions ?? [])] as PluginPermission[];
-    const context: PluginContext = Object.freeze({
+    return Object.freeze({
       pluginName: plugin.name,
       pluginVersion: plugin.version,
       permissions: Object.freeze(permissions),
     });
+  }
 
+  register(plugin: AegisoraPlugin): PluginContext {
+    const context = this.createContext(plugin);
     this.plugins.set(plugin.name, plugin);
     this.contexts.set(plugin.name, context);
     return context;

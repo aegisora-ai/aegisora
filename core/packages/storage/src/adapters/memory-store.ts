@@ -83,7 +83,7 @@ export class MemoryStore implements StorageAdapter {
   async list<T extends StorageRecord>():
     Promise<T[]> {
 
-    return this.records as T[];
+    return [...this.records] as T[];
   }
 
   async delete(

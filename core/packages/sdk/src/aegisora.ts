@@ -26,9 +26,16 @@ export class Aegisora {
           input.input,
           async (value) => agent.run(value),
         );
-        const output = typeof result.output === "string"
-          ? result.output
-          : JSON.stringify(result.output) ?? String(result.output);
+        let output: string;
+        if (typeof result.output === "string") {
+          output = result.output;
+        } else {
+          try {
+            output = JSON.stringify(result.output) ?? String(result.output);
+          } catch {
+            output = String(result.output);
+          }
+        }
         return {
           output,
           timestamp: new Date(),
