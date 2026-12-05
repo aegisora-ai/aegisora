@@ -55,6 +55,10 @@ export class GeminiProvider extends BaseProvider {
               ],
             },
           ],
+          generationConfig: {
+            temperature: request.temperature ?? 0.7,
+            maxOutputTokens: request.maxTokens ?? 1000,
+          },
         },
         {},
       );
