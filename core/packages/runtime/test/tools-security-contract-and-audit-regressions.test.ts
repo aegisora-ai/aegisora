@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { evaluateToolSecurity } from "../src/tools/security/types";
+import { ToolRegistry } from "../src/tools/tool-registry";
+import { RuntimeContext } from "../src/context/runtime-context";
+import { Agent } from "../src/agent/core/agent";
+import { EnforcementGate } from "../src/enforcement/enforcement-gate";
+import { EnterpriseAuditRuntimeBridge } from "../src/enforcement/enterprise-audit-bridge";
+import { EnterpriseEvidenceRuntimeBridge } from "../src/enforcement/enterprise-evidence-bridge";
+
+function runToolSecurityTests() {
+  const baseContext = {
+    toolId: "echo",
+    action: "tool.execute",
+    workspaceId: "ws-1",
+    agentId: "agent-1",
+    traceId: "trace-1",
+    decisionId: "dec-1",
+    executionId: "exec-1",
+    evidenceId: "ev-1",
+    riskScore: 80,
+  };
+
+  // 1. Non-finite maxRiskScore must fail closed (BLOCK), not allow.
+  const nanPolicy = evaluateToolSecurity(baseContext, {
+    workspaceId: "ws-1",
+    allowedToolIds: ["echo"],
+    maxRiskScore: Number.NaN,
+  });
+  assert.equal(nanPolicy.decision, "BLOCK");
+  assert.equal(nanPolicy.allowed, false);
+
+  // 2. Unallowlisted tool with riskScore > maxRiskScore must BLOCK, not ESCALATE.
+  const unallowlistedHighRisk = evaluateToolSecurity(
+    { ...baseContext, toolId: "forbidden" },
+    {
+      workspaceId: "ws-1",
+      allowedToolIds: ["echo"],
+      maxRiskScore: 50,
+    },
+  );
+  assert.equal(unallowlistedHighRisk.decision, "BLOCK");
+
+  // 3. Unallowlisted tool listed in escalationToolIds must BLOCK, not ESCALATE.
+  const unallowlistedEscalated = evaluateToolSecurity(
+    { ...baseContext, toolId: "forbidden", riskScore: 10 },
+    {
+      workspaceId: "ws-1",
+      allowedToolIds: ["echo"],
+      escalationToolIds: ["forbidden"],
+      maxRiskScore: 50,
+    },
+  );
+  assert.equal(unallowlistedEscalated.decision, "BLOCK");
+}
+
+async function runContractExpiryExecutionTest() {
+  const context = new RuntimeContext();
+  context.agentRegistry.register(new Agent({ id: "agent-1", name: "agent-1" }));
+  const gate = new EnforcementGate(context);
+  const executionToken = Symbol("test-exec");
+  const registry = new ToolRegistry(executionToken);
+  registry.setEnforcementGate(gate);
+
+  let executed = false;
+  const expiresAt = new Date(Date.now() + 250).toISOString();
+
+  registry.registerProtectedTools(
+    [
+      {
+        name: "echo",
+        description: "echo tool",
+        execute: async (input) => {
+          executed = true;
+          return input;
+        },
+      },
+    ],
+    {
+      contractId: "contract-1",
+      agentId: "agent-1",
+      allowedTools: ["echo"],
+      expiresAt,
+    },
+  );
+
+  const receipt = await registry.authorize(
+    "agent-1",
+    "echo",
+    { message: "hello" },
+  );
+
+  await new Promise((resolve) => setTimeout(resolve, 280));
+
+  await assert.rejects(
+    () =>
+      registry.execute(
+        "echo",
+        { message: "hello" },
+        { agentId: "agent-1" },
+        executionToken,
+        receipt,
+      ),
+    /Task contract expired: contract-1/,
+  );
+  assert.equal(executed, false);
+}
+
+function runBridgeIntegrityTests() {
+  let capturedAudit: Record<string, unknown> | undefined;
+  const auditBridge = new EnterpriseAuditRuntimeBridge({
+    workspaceId: "ws-1",
+    writer: {
+      create: (input) => {
+        capturedAudit = input as unknown as Record<string, unknown>;
+        return input as never;
+      },
+    },
+  });
+
+  auditBridge.record({
+    auditId: "aud-1",
+    traceId: "tr-1",
+    decisionId: "dec-1",
+    executionId: "ex-1",
+    evidenceId: "ev-1",
+    agentId: "agent-1",
+    actorId: "trusted-actor",
+    action: "tool.execute",
+    resourceType: "tool",
+    resource: "echo",
+    decision: "ALLOW",
+    riskScore: 10,
+    enforcementStatus: "executed",
+    eventType: "execution",
+    metadata: { actorId: "spoofed-actor" },
+  });
+  assert.equal(capturedAudit?.actorId, "trusted-actor");
+
+  let capturedEvidence: Record<string, unknown> | undefined;
+  const evidenceBridge = new EnterpriseEvidenceRuntimeBridge({
+    workspaceId: "ws-1",
+    writer: {
+      create: (input) => {
+        capturedEvidence = input as unknown as Record<string, unknown>;
+        return input as never;
+      },
+    },
+  });
+
+  evidenceBridge.record({
+    evidenceId: "ev-1",
+    traceId: "tr-1",
+    decisionId: "dec-1",
+    executionId: "ex-1",
+    agentId: "agent-1",
+    action: "tool.execute",
+    resourceType: "tool",
+    resource: "echo",
+    decision: "ALLOW",
+    policyVersion: 3,
+    approvalId: "trusted-approval",
+    riskScore: 10,
+    reason: "ok",
+    metadata: { policyVersion: 999, approvalId: "spoofed-approval" },
+  });
+  assert.equal(capturedEvidence?.policyVersion, 3);
+  assert.equal(capturedEvidence?.approvalId, "trusted-approval");
+}
+
+async function main() {
+  runToolSecurityTests();
+  await runContractExpiryExecutionTest();
+  runBridgeIntegrityTests();
+  console.log("tools-security-contract-and-audit-regressions.test.ts passed");
+}
+
+main();

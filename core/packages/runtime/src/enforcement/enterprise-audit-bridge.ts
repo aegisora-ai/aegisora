@@ -68,9 +68,11 @@ export class EnterpriseAuditRuntimeBridge {
     const metadata = input.metadata ?? {};
 
     const actorId =
-      typeof metadata.actorId === "string"
-        ? metadata.actorId
-        : input.actorId;
+      input.actorId !== undefined
+        ? input.actorId
+        : typeof metadata.actorId === "string"
+          ? metadata.actorId
+          : undefined;
 
     return this.writer.create({
       auditId: input.auditId,
