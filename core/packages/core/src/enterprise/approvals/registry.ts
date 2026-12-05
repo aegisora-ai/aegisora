@@ -343,6 +343,11 @@ export class EnterpriseApprovalRegistry {
       );
     }
 
+    assertNonEmpty(
+      input.approverId,
+      "approverId",
+    );
+
     if (
       record.requesterId.trim() ===
       input.approverId.trim()
@@ -404,6 +409,11 @@ export class EnterpriseApprovalRegistry {
     }
 
     assertNonEmpty(
+      input.rejectorId,
+      "rejectorId",
+    );
+
+    assertNonEmpty(
       input.reason,
       "reason",
     );
@@ -447,6 +457,11 @@ export class EnterpriseApprovalRegistry {
     workspaceAllowed(
       record,
       input.workspaceId,
+    );
+
+    assertNonEmpty(
+      input.actorId,
+      "actorId",
     );
 
     if (
