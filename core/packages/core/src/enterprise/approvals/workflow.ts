@@ -192,7 +192,45 @@ export class EnterpriseApprovalWorkflow {
       );
     }
 
-    return snapshot(workflow);
+    return snapshot(this.syncWorkflow(workflow));
+  }
+
+  private syncWorkflow(
+    workflow: ApprovalWorkflowRecord,
+  ): ApprovalWorkflowRecord {
+    const latest = this.registry.get(
+      workflow.approvalId,
+    );
+
+    if (!latest) {
+      return workflow;
+    }
+
+    if (
+      latest.status === workflow.status &&
+      latest.resolvedAt === workflow.resolvedAt &&
+      latest.resolvedBy === workflow.resolvedBy &&
+      latest.resolutionReason ===
+        workflow.resolutionReason
+    ) {
+      return workflow;
+    }
+
+    const synced: ApprovalWorkflowRecord = {
+      ...workflow,
+      status: latest.status,
+      resolvedAt: latest.resolvedAt,
+      resolvedBy: latest.resolvedBy,
+      resolutionReason:
+        latest.resolutionReason,
+    };
+
+    this.workflows.set(
+      workflow.approvalId,
+      synced,
+    );
+
+    return synced;
   }
 
   listPending(
@@ -203,9 +241,14 @@ export class EnterpriseApprovalWorkflow {
       .filter(
         (workflow) =>
           workflow.workspaceId ===
-            workspaceId &&
-          workflow.status ===
-            "pending",
+            workspaceId,
+      )
+      .map((workflow) =>
+        this.syncWorkflow(workflow),
+      )
+      .filter(
+        (workflow) =>
+          workflow.status === "pending",
       )
       .map(snapshot);
   }
