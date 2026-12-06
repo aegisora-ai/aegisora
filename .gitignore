@@ -99,7 +99,7 @@ _repair_backups/
 .enterprise/readiness/
 _arsiv-website4/
 _repairs/
-audit/
+/audit/
 core/supabase/forensics/
 core/supabase/forensics-connection.sql
 
