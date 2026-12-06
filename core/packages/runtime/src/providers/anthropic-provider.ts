@@ -58,6 +58,10 @@ export class AnthropicProvider extends BaseProvider {
       this.name,
       request.model,
       result.content?.[0]?.text ?? "",
+      this.normalizeUsage(
+        result.usage?.input_tokens,
+        result.usage?.output_tokens,
+      ),
     );
   }
 }

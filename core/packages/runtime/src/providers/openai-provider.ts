@@ -59,6 +59,11 @@ export class OpenAIProvider extends BaseProvider {
       this.name,
       request.model,
       result.choices?.[0]?.message?.content ?? "",
+      this.normalizeUsage(
+        result.usage?.prompt_tokens,
+        result.usage?.completion_tokens,
+        result.usage?.total_tokens,
+      ),
     );
   }
 }
