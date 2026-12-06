@@ -4,6 +4,10 @@ export {
   MemoryEvidenceStore,
 } from "./evidence-store";
 
+export {
+  FileEvidenceStore,
+} from "./file-evidence-store";
+
 export type {
   EvidenceStore,
 } from "./evidence-store";
