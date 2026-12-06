@@ -21,6 +21,29 @@
 
 The reviewer sees a clipped copy of the request. It is kept in memory only, never written to the approval store, and dropped when the approval is consumed, rejected or expired. Screenshots and logs of an approval screen contain the request content, so treat them accordingly.
 
+## Persistence
+
+Approvals are held in memory by default. Pass a store to `AgentRuntime` to keep them across restarts:
+
+```ts
+import {
+  AgentRuntime,
+  FileApprovalStore,
+} from "@aegisora/runtime";
+
+const runtime = new AgentRuntime({
+  approvalStore: new FileApprovalStore(
+    "./data/approvals.jsonl",
+  ),
+});
+```
+
+`FileApprovalStore` is an append-only JSON Lines store. The file is replayed on startup and the last record for an approval id wins, so updates do not rewrite earlier evidence. Invalid JSON or invalid records fail closed instead of being skipped.
+
+The store is intended for a single runtime process. It does not provide cross-process locking or fsync.
+
+Only approval records are persisted. Previews stay memory-only by design, so after a restart `listPending()` returns the pending approvals without request previews. The host should keep its own request record if it needs to show the same preview again.
+
 ## Enterprise approval mode
 
 When enterprise approval is configured, the controller refuses to approve or reject (`[ENFORCEMENT:BLOCK]`). Resolve approvals through `EnterpriseApprovalResolutionSync` instead. This guard is covered by a test against the controller; an end-to-end test with a real enterprise configuration still needs that configuration.
