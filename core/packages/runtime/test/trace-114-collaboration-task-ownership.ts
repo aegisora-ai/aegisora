@@ -233,8 +233,10 @@ async function main(): Promise<void> {
     assigned.id,
   );
 
+  // completeTask returns a snapshot, so re-read the task instead of
+  // asserting on the stale object returned by assignTask.
   assert.equal(
-    task2.status,
+    collaboration.getTask(task2.id)?.status,
     "completed",
   );
 
