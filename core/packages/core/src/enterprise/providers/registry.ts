@@ -76,7 +76,7 @@ export class InMemoryProviderModelRegistry
       id: input.id,
       kind: input.kind,
       name: input.name,
-      status: input.status ?? "active",
+      status: input.status ?? current?.status ?? "active",
       endpoint: input.endpoint,
       capabilities: [
         ...(input.capabilities ?? []),
@@ -111,12 +111,14 @@ export class InMemoryProviderModelRegistry
       );
     }
 
+    const current = this.models.get(input.id);
+
     const model: ModelDefinition = {
       id: input.id,
       providerId: input.providerId,
       modelName: input.modelName,
       displayName: input.displayName,
-      status: input.status ?? "active",
+      status: input.status ?? current?.status ?? "active",
       capabilities: [
         ...input.capabilities,
       ],

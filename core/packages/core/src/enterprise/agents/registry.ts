@@ -37,9 +37,13 @@ export interface AgentRegistry {
 export class InMemoryAgentRegistry implements AgentRegistry {
   private readonly agents = new Map<string, RegisteredAgent>();
 
+  private agentKey(workspaceId: string, id: AgentId): string {
+    return JSON.stringify([workspaceId, id]);
+  }
+
   register(input: RegisterAgentInput): RegisteredAgent {
 
-    const key = `${input.workspaceId}:${input.id}`;
+    const key = this.agentKey(input.workspaceId, input.id);
 
     const existing = this.agents.get(key);
 
@@ -94,7 +98,7 @@ export class InMemoryAgentRegistry implements AgentRegistry {
   ): RegisteredAgent | null {
 
     return (
-      this.agents.get(`${workspaceId}:${id}`) ??
+      this.agents.get(this.agentKey(workspaceId, id)) ??
       null
     );
   }
@@ -103,11 +107,8 @@ export class InMemoryAgentRegistry implements AgentRegistry {
     workspaceId: string,
   ): readonly RegisteredAgent[] {
 
-    const prefix = `${workspaceId}:`;
-
     return [...this.agents.values()].filter(
-      (agent) =>
-        `${agent.workspaceId}:${agent.id}`.startsWith(prefix),
+      (agent) => agent.workspaceId === workspaceId,
     );
   }
 
@@ -115,7 +116,7 @@ export class InMemoryAgentRegistry implements AgentRegistry {
     heartbeat: AgentHeartbeat,
   ): RegisteredAgent {
 
-    const key = `${heartbeat.workspaceId}:${heartbeat.agentId}`;
+    const key = this.agentKey(heartbeat.workspaceId, heartbeat.agentId);
     const current = this.agents.get(key);
 
     if (!current) {
@@ -176,7 +177,7 @@ export class InMemoryAgentRegistry implements AgentRegistry {
     at: string,
   ): RegisteredAgent {
 
-    const key = `${workspaceId}:${id}`;
+    const key = this.agentKey(workspaceId, id);
     const current = this.agents.get(key);
 
     if (!current) {

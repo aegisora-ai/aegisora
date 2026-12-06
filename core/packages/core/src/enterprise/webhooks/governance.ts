@@ -182,7 +182,7 @@ export class EnterpriseWebhookGovernance {
 
     const existingId =
       this.idempotency.get(
-        `${input.workspaceId}:${input.idempotencyKey}`,
+        `${input.workspaceId}:${input.webhookId}:${input.idempotencyKey}`,
       );
 
     if (existingId) {
@@ -251,11 +251,25 @@ export class EnterpriseWebhookGovernance {
     );
 
     this.idempotency.set(
-      `${input.workspaceId}:${input.idempotencyKey}`,
+      `${input.workspaceId}:${input.webhookId}:${input.idempotencyKey}`,
       delivery.deliveryId,
     );
 
     return delivery;
+  }
+
+  private assertNonTerminal(
+    delivery: EnterpriseWebhookDelivery,
+  ): void {
+    if (
+      delivery.status === "SUCCEEDED" ||
+      delivery.status === "FAILED" ||
+      delivery.status === "BLOCKED"
+    ) {
+      throw new Error(
+        "[ENFORCEMENT:BLOCK] Terminal webhook delivery cannot be transitioned.",
+      );
+    }
   }
 
   markDelivering(
@@ -275,16 +289,11 @@ export class EnterpriseWebhookGovernance {
       );
     }
 
-    if (
-      delivery.status ===
-        "SUCCEEDED" ||
-      delivery.status ===
-        "FAILED" ||
-      delivery.status ===
-        "BLOCKED"
-    ) {
+    this.assertNonTerminal(delivery);
+
+    if (delivery.status === "DELIVERING") {
       throw new Error(
-        "[ENFORCEMENT:BLOCK] Terminal webhook delivery cannot be delivered again.",
+        "[ENFORCEMENT:BLOCK] Webhook delivery is already in-flight.",
       );
     }
 
@@ -324,6 +333,8 @@ export class EnterpriseWebhookGovernance {
       );
     }
 
+    this.assertNonTerminal(delivery);
+
     const updated =
       this.replaceDelivery(
         delivery,
@@ -359,6 +370,8 @@ export class EnterpriseWebhookGovernance {
         "[ENFORCEMENT:BLOCK] Webhook delivery not found or workspace mismatch.",
       );
     }
+
+    this.assertNonTerminal(delivery);
 
     const endpoint =
       this.endpoints.get(
@@ -417,6 +430,8 @@ export class EnterpriseWebhookGovernance {
         "[ENFORCEMENT:BLOCK] Webhook delivery not found or workspace mismatch.",
       );
     }
+
+    this.assertNonTerminal(delivery);
 
     return this.replaceDelivery(
       delivery,
