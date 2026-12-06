@@ -263,9 +263,11 @@ export class FileApprovalStore
       );
     }
 
-    const snapshot = {
-      ...record,
-    };
+    const snapshot = reviveApproval(
+      { ...record },
+      this.filePath,
+      this.records.size + 1,
+    );
 
     this.append(snapshot);
 
@@ -316,10 +318,24 @@ export class FileApprovalStore
       );
     }
 
-    const next: ApprovalRecord = {
-      ...current,
-      ...patch,
-    };
+    if (
+      patch.approvalId !== undefined &&
+      patch.approvalId !== approvalId
+    ) {
+      throw new Error(
+        `Approval ID cannot be changed: ${approvalId}`,
+      );
+    }
+
+    const next = reviveApproval(
+      {
+        ...current,
+        ...patch,
+        approvalId: current.approvalId,
+      },
+      this.filePath,
+      this.records.size + 1,
+    );
 
     this.append(next);
 
