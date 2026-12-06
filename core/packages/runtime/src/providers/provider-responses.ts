@@ -4,12 +4,21 @@ export interface OpenAIChatCompletionResponse {
       content?: string | null;
     };
   }>;
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    total_tokens?: number;
+  };
 }
 
 export interface AnthropicMessagesResponse {
   content?: Array<{
     text?: string;
   }>;
+  usage?: {
+    input_tokens?: number;
+    output_tokens?: number;
+  };
 }
 
 export interface GeminiGenerateContentResponse {
@@ -20,4 +29,9 @@ export interface GeminiGenerateContentResponse {
       }>;
     };
   }>;
+  usageMetadata?: {
+    promptTokenCount?: number;
+    candidatesTokenCount?: number;
+    totalTokenCount?: number;
+  };
 }

@@ -67,6 +67,11 @@ export class GeminiProvider extends BaseProvider {
       this.name,
       request.model,
       result.candidates?.[0]?.content?.parts?.[0]?.text ?? "",
+      this.normalizeUsage(
+        result.usageMetadata?.promptTokenCount,
+        result.usageMetadata?.candidatesTokenCount,
+        result.usageMetadata?.totalTokenCount,
+      ),
     );
   }
 }
