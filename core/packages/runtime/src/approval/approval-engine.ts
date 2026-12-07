@@ -2,6 +2,10 @@ import {
   createHash,
   randomUUID,
 } from "node:crypto";
+import {
+  isArrayBuffer,
+  isNativeError,
+} from "node:util/types";
 
 import type {
   ApprovalConsumeInput,
@@ -231,6 +235,10 @@ export class ApprovalEngine {
     input: ApprovalDecisionInput,
   ): ApprovalRecord {
 
+    this.requireActorId(
+      input.actorId,
+    );
+
     const record =
       this.requireRecord(
         input.approvalId,
@@ -278,6 +286,10 @@ export class ApprovalEngine {
       reason?: string;
     },
   ): ApprovalRecord {
+
+    this.requireActorId(
+      input.actorId,
+    );
 
     const record =
       this.requireRecord(
@@ -479,6 +491,20 @@ export class ApprovalEngine {
       },
     );
   }
+  private requireActorId(
+    actorId: unknown,
+  ): void {
+
+    if (
+      typeof actorId !== "string" ||
+      actorId.trim().length === 0
+    ) {
+      throw new Error(
+        "Approval actorId must be a non-empty string.",
+      );
+    }
+  }
+
   private requireRecord(
     approvalId: string,
   ): ApprovalRecord {
@@ -574,6 +600,8 @@ export class ApprovalEngine {
 
   private canonicalize(
     value: unknown,
+    ancestors: WeakSet<object> =
+      new WeakSet<object>(),
   ): unknown {
     if (value === undefined) {
       return ["undefined"];
@@ -621,88 +649,140 @@ export class ApprovalEngine {
       );
     }
 
-    if (Array.isArray(value)) {
-      return [
-        "array",
-        value.map(
-          (item) =>
-            this.canonicalize(item),
-        ),
-      ];
-    }
-
-    if (value instanceof Date) {
-      return [
-        "date",
-        Number.isNaN(value.getTime())
-          ? "Invalid Date"
-          : value.toISOString(),
-      ];
-    }
-
-    if (value instanceof RegExp) {
-      return ["regexp", value.source, value.flags];
-    }
-
-    if (value instanceof Set) {
-      return [
-        "set",
-        [...value]
-          .map((item) => this.canonicalize(item))
-          .sort((a, b) =>
-            JSON.stringify(a).localeCompare(JSON.stringify(b)),
-          ),
-      ];
-    }
-
-    if (value instanceof Map) {
-      return [
-        "map",
-        [...value.entries()]
-          .map(([k, v]) => [
-            this.canonicalize(k),
-            this.canonicalize(v),
-          ])
-          .sort((a, b) =>
-            JSON.stringify(a[0]).localeCompare(JSON.stringify(b[0])),
-          ),
-      ];
-    }
-
-    if (ArrayBuffer.isView(value)) {
-      return [
-        "typedarray",
-        value.constructor.name,
-        [
-          ...new Uint8Array(
-            value.buffer,
-            value.byteOffset,
-            value.byteLength,
-          ),
-        ],
-      ];
-    }
-
     if (typeof value === "object") {
-      const object =
-        value as Record<
-          string,
-          unknown
-        >;
+      if (ancestors.has(value)) {
+        throw new Error(
+          "Approval request cannot contain circular references.",
+        );
+      }
 
-      return [
-        "object",
-        Object.keys(object)
-          .sort()
-          .map(
-            (key) => [
-              key,
-              this.canonicalize(
-                object[key],
+      ancestors.add(value);
+
+      try {
+        if (Array.isArray(value)) {
+          return [
+            "array",
+            value.map(
+              (item) =>
+                this.canonicalize(
+                  item,
+                  ancestors,
+                ),
+            ),
+          ];
+        }
+
+        if (value instanceof Date) {
+          return [
+            "date",
+            Number.isNaN(value.getTime())
+              ? "Invalid Date"
+              : value.toISOString(),
+          ];
+        }
+
+        if (value instanceof RegExp) {
+          return ["regexp", value.source, value.flags];
+        }
+
+        if (value instanceof URL) {
+          return ["url", value.href];
+        }
+
+        if (
+          value instanceof ArrayBuffer ||
+          isArrayBuffer(value)
+        ) {
+          return [
+            "arraybuffer",
+            Array.from(new Uint8Array(value)),
+          ];
+        }
+
+        if (
+          value instanceof Error ||
+          isNativeError(value)
+        ) {
+          return [
+            "error",
+            value.name,
+            value.message,
+          ];
+        }
+
+        if (value instanceof Set) {
+          return [
+            "set",
+            [...value]
+              .map((item) =>
+                this.canonicalize(
+                  item,
+                  ancestors,
+                ),
+              )
+              .sort((a, b) =>
+                JSON.stringify(a).localeCompare(JSON.stringify(b)),
+              ),
+          ];
+        }
+
+        if (value instanceof Map) {
+          return [
+            "map",
+            [...value.entries()]
+              .map(([k, v]) => [
+                this.canonicalize(
+                  k,
+                  ancestors,
+                ),
+                this.canonicalize(
+                  v,
+                  ancestors,
+                ),
+              ])
+              .sort((a, b) =>
+                JSON.stringify(a[0]).localeCompare(JSON.stringify(b[0])),
+              ),
+          ];
+        }
+
+        if (ArrayBuffer.isView(value)) {
+          return [
+            "typedarray",
+            value.constructor.name,
+            [
+              ...new Uint8Array(
+                value.buffer,
+                value.byteOffset,
+                value.byteLength,
               ),
             ],
-          ),
-      ];
+          ];
+        }
+
+        const object =
+          value as Record<
+            string,
+            unknown
+          >;
+
+        return [
+          "object",
+          Object.keys(object)
+            .sort()
+            .map(
+              (key) => [
+                key,
+                this.canonicalize(
+                  object[key],
+                  ancestors,
+                ),
+              ],
+            ),
+        ];
+      } finally {
+        ancestors.delete(value);
+      }
     }
 
     throw new Error(
