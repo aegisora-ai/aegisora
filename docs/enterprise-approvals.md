@@ -14,8 +14,29 @@
 
 - Keep the secret outside the agent process, at least 32 characters.
 - Credentials are not single-use. They are valid until they expire, so keep the TTL short (default 15 minutes).
-- For SSO/OIDC, implement `ApproverVerifier` (`verify(credential)` returns `{ actorId, expiresAt }`) and map your verified token to an actor id.
+- For SSO/OIDC, use `createOidcApproverVerifier` or implement `ApproverVerifier` (`verify(credential)` returns `{ actorId, expiresAt }`).
 - `client.useApproverVerifier()` is for the host application. Never expose it to the agent.
+
+### OIDC ID tokens
+
+`createOidcApproverVerifier` validates asymmetric OIDC ID tokens (`RS256` and `ES256`) using `node:crypto` with zero external dependencies:
+
+```ts
+import { createOidcApproverVerifier } from "@aegisora/runtime";
+
+const verifier = createOidcApproverVerifier({
+  issuer: "https://idp.example.com",
+  audience: "aegisora-approvals",
+  jwks: { keys: [rsaOrEcPublicJwk] }, // or publicKey (PEM, KeyObject, or JWK)
+  allowedSubjects: ["user-approver-1", "user-approver-2"],
+});
+
+runtime.setApproverVerifier(verifier); // or client.useApproverVerifier(verifier)
+```
+
+- Verifies `RS256` (RSA >= 2048-bit) and `ES256` (P-256) signatures, rejects `"none"` and unexpected algorithms, and matches `kid` when multiple JWKs are configured.
+- Enforces exact `iss`, `aud` (string or array membership), `exp` (and optional `nbf`), and a non-empty `allowedSubjects` allow-list on `sub` (optionally mapping another verified claim such as `"email"` to `actorId` via `actorClaim`).
+- Fails closed with `"Approver credential is invalid or expired."` on any invalid or expired token.
 
 ## Previews
 
