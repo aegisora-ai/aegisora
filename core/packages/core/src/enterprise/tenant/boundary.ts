@@ -62,9 +62,41 @@ export function createTenantScopeFactory(
         );
       }
 
+      if (
+        !principal ||
+        typeof principal.userId !== "string" ||
+        !principal.userId.trim()
+      ) {
+        throw new TenantAccessDeniedError(
+          "UNAUTHENTICATED",
+          "Authentication is required.",
+        );
+      }
+
+      if (
+        typeof workspaceId !== "string" ||
+        !workspaceId.trim()
+      ) {
+        throw new TenantAccessDeniedError(
+          "NO_MEMBERSHIP",
+          "Principal has no membership in the requested workspace.",
+        );
+      }
+
+      if (
+        result.context?.membership?.workspaceId !== workspaceId ||
+        result.context?.membership?.userId !== principal.userId ||
+        result.context?.principal?.userId !== principal.userId
+      ) {
+        throw new TenantAccessDeniedError(
+          "NO_MEMBERSHIP",
+          "Authorized membership does not match requested principal or workspace.",
+        );
+      }
+
       return {
         principal: result.context.principal,
-        workspaceId: result.context.membership.workspaceId,
+        workspaceId,
       };
     },
   };
