@@ -37,10 +37,25 @@ export class IdentityAccessStage
     intent: ExecutionIntent,
     _context: GovernanceContext,
   ): Promise<GovernanceStageResult> {
+    const actor = intent?.actor;
+    const actorId =
+      typeof actor?.id === "string"
+        ? actor.id.trim()
+        : "";
+    const actorType =
+      typeof actor?.type === "string"
+        ? actor.type.trim()
+        : "";
+    const agentId =
+      typeof intent?.agentId === "string"
+        ? intent.agentId.trim()
+        : "";
 
     if (
-      !intent.actor.id ||
-      !intent.actor.type
+      !actor ||
+      !actorId ||
+      !actorType ||
+      !agentId
     ) {
       return {
         decision: "BLOCK",
@@ -49,9 +64,22 @@ export class IdentityAccessStage
       };
     }
 
+    if (
+      actorType.toLowerCase() === "agent" &&
+      (actorId !== agentId ||
+        actor.id !== intent.agentId)
+    ) {
+      return {
+        decision: "BLOCK",
+        reason:
+          "Agent actor identity does not match execution intent agentId",
+        riskScore: 100,
+      };
+    }
+
     const permission =
       this.permissions.check({
-        agentId: intent.agentId,
+        agentId,
         resourceType:
           intent.target.type === "provider"
             ? "provider"
@@ -70,8 +98,8 @@ export class IdentityAccessStage
         riskScore: 100,
         metadata: {
           identityVerified: true,
-          actorId: intent.actor.id,
-          actorType: intent.actor.type,
+          actorId,
+          actorType,
           permissionDecision: "deny",
           permissionConfidence:
             permission.confidence,
@@ -88,8 +116,8 @@ export class IdentityAccessStage
         riskScore: 50,
         metadata: {
           identityVerified: true,
-          actorId: intent.actor.id,
-          actorType: intent.actor.type,
+          actorId,
+          actorType,
           permissionDecision: "review",
           permissionConfidence:
             permission.confidence,
@@ -102,8 +130,8 @@ export class IdentityAccessStage
 
       metadata: {
         identityVerified: true,
-        actorId: intent.actor.id,
-        actorType: intent.actor.type,
+        actorId,
+        actorType,
         permissionDecision: "allow",
         permissionConfidence:
           permission.confidence,
