@@ -18,8 +18,22 @@ export class EnterpriseRealtimeBus {
       await this.writer.publish(event);
     }
 
-    for (const listener of this.listeners) {
-      listener(event);
+    let firstError: unknown;
+    let hasError = false;
+
+    for (const listener of [...this.listeners]) {
+      try {
+        listener(event);
+      } catch (error) {
+        if (!hasError) {
+          firstError = error;
+          hasError = true;
+        }
+      }
+    }
+
+    if (hasError) {
+      throw firstError;
     }
   }
 
