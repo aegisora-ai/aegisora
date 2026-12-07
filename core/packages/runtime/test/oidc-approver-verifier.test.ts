@@ -433,14 +433,18 @@ test("validates verifier construction options and rejects private or weak keys",
     /private/i,
   );
 
-  const weakRsa = generateKeyPairSync("rsa", { modulusLength: 1024 });
+  const weakRsaJwk = {
+    kty: "RSA",
+    n: Buffer.concat([Buffer.from([0x80]), Buffer.alloc(126, 0), Buffer.from([0x01])]).toString("base64url"),
+    e: "AQAB",
+  };
   assert.throws(
     () =>
       createOidcApproverVerifier({
         issuer: ISSUER,
         audience: AUDIENCE,
         allowedSubjects: ["approver-alice"],
-        publicKey: weakRsa.publicKey,
+        publicKey: weakRsaJwk,
       }),
     /2048/i,
   );
