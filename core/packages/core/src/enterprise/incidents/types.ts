@@ -92,6 +92,20 @@ function assertNonEmpty(
   }
 }
 
+function assertValidDate(
+  value: unknown,
+  field: string,
+): void {
+  if (
+    !(value instanceof Date) ||
+    Number.isNaN(value.getTime())
+  ) {
+    throw new Error(
+      `Enterprise incident ${field} must be a valid Date.`,
+    );
+  }
+}
+
 export function assertEnterpriseIncident(
   incident: EnterpriseIncident,
 ): void {
@@ -120,15 +134,43 @@ export function assertEnterpriseIncident(
     "source",
   );
 
-  if (!(incident.createdAt instanceof Date)) {
-    throw new Error(
-      "Enterprise incident createdAt must be a Date.",
+  assertValidDate(
+    incident.createdAt,
+    "createdAt",
+  );
+
+  assertValidDate(
+    incident.updatedAt,
+    "updatedAt",
+  );
+
+  if (
+    incident.acknowledgedAt !==
+    undefined
+  ) {
+    assertValidDate(
+      incident.acknowledgedAt,
+      "acknowledgedAt",
     );
   }
 
-  if (!(incident.updatedAt instanceof Date)) {
-    throw new Error(
-      "Enterprise incident updatedAt must be a Date.",
+  if (
+    incident.resolvedAt !==
+    undefined
+  ) {
+    assertValidDate(
+      incident.resolvedAt,
+      "resolvedAt",
+    );
+  }
+
+  if (
+    incident.closedAt !==
+    undefined
+  ) {
+    assertValidDate(
+      incident.closedAt,
+      "closedAt",
     );
   }
 }
