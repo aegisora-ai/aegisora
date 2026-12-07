@@ -2208,6 +2208,61 @@ private authorityExecutionWorkspaceResolver?: (
   }
 
   /**
+   * Record a tool preflight rejection as BLOCK decision/audit/evidence without
+   * entering policy evaluation, approval creation, rate limiting, or execution.
+   */
+  async recordPreflightRejection(
+    request: EnforcementRequest,
+    rawReason: string,
+  ): Promise<EnforcementResult> {
+    const traceId = crypto.randomUUID();
+    const decisionId = crypto.randomUUID();
+    const executionId = crypto.randomUUID();
+    const evidenceId = crypto.randomUUID();
+    const correlationId = traceId;
+
+    const reason =
+      typeof rawReason === "string" && rawReason.trim().length > 0
+        ? rawReason
+        : "Tool preflight rejected request.";
+
+    const metadata: Record<string, unknown> = {
+      ...(request.metadata ?? {}),
+      action: request.action,
+      canonicalTool: request.tool,
+      correlationId,
+      traceId,
+      decisionId,
+      executionId,
+      evidenceId,
+      preflightRejected: true,
+    };
+
+    return this.complete(
+      request,
+      metadata,
+      {
+        decision: "BLOCK",
+        reason,
+        riskScore: 70,
+        threats: [
+          {
+            type: "preflight_rejection",
+            severity: "medium",
+            description: reason,
+            score: 70,
+          },
+        ],
+        permission: "deny",
+        policy: "block",
+        security: "block",
+      },
+      "prevented",
+      "not_attempted",
+    );
+  }
+
+  /**
    * Return a defensive copy of metadata cryptographically/logically
    * associated with this exact EnforcementResult object identity.
    */

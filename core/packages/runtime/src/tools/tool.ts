@@ -31,6 +31,10 @@ input:unknown,
 context:ToolContext
 ):Promise<unknown>;
 
+preflight?(
+input:unknown
+):Promise<void>|void;
+
 
 }
 

@@ -84,3 +84,65 @@ test("preflight: invalid subject or body is rejected before creating a pending a
   assert.equal(env.engine.listPending().length, 0);
   assert.equal(env.count(), 0);
 });
+
+test("preflight: rejections are recorded as BLOCK audit evidence without consuming maxExecutions", async () => {
+  let sends = 0;
+  const gmail = {
+    async searchMessages() { return []; },
+    async getMessage(id) { return { id }; },
+    async sendMessage() { sends += 1; return { id: "sent-" + sends }; },
+  };
+  const agentId = "gmail-preflight-audit-agent";
+  const client = new AegisoraClient();
+  client.agent({ name: agentId });
+  const tools = client.protectTools(gmailConnector(gmail, {
+    agentId,
+    contractId: "task-" + agentId,
+    allowedRecipientDomains: ["corp.com"],
+    maxExecutions: 1,
+  }));
+  const send = tools.find((t) => t.name === GMAIL_TOOL_NAMES.send);
+  const runtime = client.runtimeInstance();
+
+  await assert.rejects(
+    () => send.execute({ to: ["attacker@outside.org"], subject: "Leak", body: "secret" }),
+    /outside the allowed domains/i,
+  );
+  await assert.rejects(
+    () => send.execute({ to: ["alice@corp.com"], subject: "", body: "body" }),
+    /subject is required/i,
+  );
+  // Direct runtime invocation must also enforce preflight and record BLOCK evidence.
+  await assert.rejects(
+    () => runtime.executeRegisteredTool(agentId, GMAIL_TOOL_NAMES.send, {
+      to: ["attacker@outside.org"],
+      subject: "Direct",
+      body: "secret",
+    }),
+    /outside the allowed domains/i,
+  );
+
+  assert.equal(client.approvals.listPending().length, 0);
+  assert.equal(sends, 0);
+
+  const evidence = runtime.getEvidenceByAgent(agentId);
+  const traces = runtime.getDecisionTraces();
+  assert.equal(evidence.length, 3);
+  assert.equal(traces.length, 3);
+  for (const record of evidence) {
+    assert.equal(record.finalDecision, "BLOCK");
+    assert.equal(record.enforcementStatus, "prevented");
+    assert.equal(record.executionOutcome, "not_attempted");
+    assert.equal(record.tool, GMAIL_TOOL_NAMES.send);
+    assert.equal(record.metadata.preflightRejected, true);
+  }
+
+  // maxExecutions=1 was not consumed by preflight rejections, so a valid send escalates normally.
+  await assert.rejects(
+    () => send.execute({ to: ["alice@corp.com"], subject: "Valid", body: "Hello" }),
+    /ENFORCEMENT:ESCALATE/i,
+  );
+  const pending = client.approvals.listPending();
+  assert.equal(pending.length, 1);
+  assert.equal(sends, 0);
+});
