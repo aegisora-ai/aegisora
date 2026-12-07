@@ -182,6 +182,71 @@ export class ProviderExecutionGateway {
     input: ProviderExecutionRequest,
   ): Promise<ProviderResponse> {
 
+    if (!input || typeof input !== "object") {
+      throw new Error(
+        "Provider execution request is required.",
+      );
+    }
+
+    const rawRequest = input.request;
+    if (!rawRequest || typeof rawRequest !== "object") {
+      throw new Error(
+        "Provider execution request is required.",
+      );
+    }
+
+    const {
+      prompt: snapshottedPrompt,
+      systemPrompt,
+      temperature,
+      maxTokens,
+      model: requestedModel,
+    } = rawRequest;
+
+    if (typeof snapshottedPrompt !== "string") {
+      throw new Error(
+        "Provider request prompt must be a string.",
+      );
+    }
+
+    if (
+      systemPrompt !== undefined &&
+      typeof systemPrompt !== "string"
+    ) {
+      throw new Error(
+        "Provider request systemPrompt must be a string.",
+      );
+    }
+
+    if (
+      temperature !== undefined &&
+      (typeof temperature !== "number" ||
+        !Number.isFinite(temperature))
+    ) {
+      throw new Error(
+        "Provider request temperature must be a finite number.",
+      );
+    }
+
+    if (
+      maxTokens !== undefined &&
+      (typeof maxTokens !== "number" ||
+        !Number.isFinite(maxTokens))
+    ) {
+      throw new Error(
+        "Provider request maxTokens must be a finite number.",
+      );
+    }
+
+    if (
+      requestedModel !== undefined &&
+      typeof requestedModel !== "string"
+    ) {
+      throw new Error(
+        "Provider request model must be a string.",
+      );
+    }
+
     const providerName: ProviderName =
       input.provider ?? "openai";
 
@@ -201,23 +266,21 @@ export class ProviderExecutionGateway {
      * Default model resolution happens only after ALLOW.
      */
 
-    const requestedModel =
-
-      input.request.model;
-
-
-    const continuityInput = {
-
+    const continuityInput = Object.freeze({
       model:
-
         requestedModel,
-
-
       prompt:
-
-        input.request.prompt,
-
-    };
+        snapshottedPrompt,
+      ...(systemPrompt !== undefined
+        ? { systemPrompt }
+        : {}),
+      ...(temperature !== undefined
+        ? { temperature }
+        : {}),
+      ...(maxTokens !== undefined
+        ? { maxTokens }
+        : {}),
+    });
     const enforcement =
       await this.enforcement.enforce({
         agentId: input.agentId,
@@ -401,7 +464,7 @@ export class ProviderExecutionGateway {
         crypto.randomUUID(),
 
       prompt:
-        input.request.prompt,
+        snapshottedPrompt,
 
       agentId:
         input.agentId,
@@ -463,10 +526,18 @@ export class ProviderExecutionGateway {
 
     const providerRequest:
       ProviderRequest = {
-      ...input.request,
       model,
       prompt:
-        input.request.prompt,
+        snapshottedPrompt,
+      ...(systemPrompt !== undefined
+        ? { systemPrompt }
+        : {}),
+      ...(temperature !== undefined
+        ? { temperature }
+        : {}),
+      ...(maxTokens !== undefined
+        ? { maxTokens }
+        : {}),
     };
 
     if (enforcement.continuitySeal) {
