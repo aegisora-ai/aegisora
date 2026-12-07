@@ -111,32 +111,46 @@ function validateStaleAfterMs(
   return resolved;
 }
 
-function latestAssessment(
+function orderAssessments(
   assessments: readonly RiskAssessment[],
+): readonly RiskAssessment[] {
+  return assessments
+    .map((item, index) => ({
+      item,
+      index,
+      evaluatedAtMs: parseTimestamp(
+        item.evaluatedAt,
+        "evaluatedAt",
+      ),
+    }))
+    .sort(
+      (left, right) =>
+        left.evaluatedAtMs -
+          right.evaluatedAtMs ||
+        left.index - right.index,
+    )
+    .map((entry) => entry.item);
+}
+
+function latestAssessment(
+  ordered: readonly RiskAssessment[],
 ): RiskAssessment | null {
-  if (assessments.length === 0) {
+  if (ordered.length === 0) {
     return null;
   }
 
-  return [...assessments].sort(
-    (left, right) =>
-      Date.parse(right.evaluatedAt) -
-      Date.parse(left.evaluatedAt),
-  )[0] ?? null;
+  return (
+    ordered[ordered.length - 1] ??
+    null
+  );
 }
 
 function riskTrend(
-  assessments: readonly RiskAssessment[],
+  ordered: readonly RiskAssessment[],
 ): AgentRiskTrend {
-  if (assessments.length < 2) {
+  if (ordered.length < 2) {
     return "stable";
   }
-
-  const ordered = [...assessments].sort(
-    (left, right) =>
-      Date.parse(left.evaluatedAt) -
-      Date.parse(right.evaluatedAt),
-  );
 
   const previous =
     ordered[ordered.length - 2];
@@ -254,9 +268,14 @@ export class AgentRiskCenter {
         agentId,
       );
 
+    const ordered =
+      orderAssessments(
+        assessments,
+      );
+
     const latest =
       latestAssessment(
-        assessments,
+        ordered,
       );
 
     const now =
@@ -297,11 +316,11 @@ export class AgentRiskCenter {
         "UNKNOWN",
 
       assessmentCount:
-        assessments.length,
+        ordered.length,
 
       trend:
         riskTrend(
-          assessments,
+          ordered,
         ),
 
       stale:
