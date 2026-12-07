@@ -350,7 +350,9 @@ export class TransitiveAuthorityEngine {
               targetAgentId,
             graph: {
               nodes: source.nodes,
-              edges: source.edges,
+              edges: source.edges.filter(
+                (edge) => edge.type !== "DELEGATES_TO",
+              ),
             },
           });
 

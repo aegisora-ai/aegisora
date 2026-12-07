@@ -289,7 +289,10 @@ export class CompromiseSimulationEngine {
     const agentNodeId = `agent:${input.agentId}`;
 
     const agentExists = baseline.nodes.some(
-      (node) => node.id === agentNodeId && node.type === "agent",
+      (node) =>
+        node.id === agentNodeId &&
+        node.type === "agent" &&
+        node.workspaceId === input.workspaceId,
     );
 
     if (!agentExists) {
@@ -404,7 +407,8 @@ export class CompromiseSimulationEngine {
       const capability = graph.nodes.find(
         (node) =>
           node.id === capabilityId &&
-          node.type === "capability",
+          node.type === "capability" &&
+          node.workspaceId === workspaceId,
       );
 
       if (!capability) {
@@ -414,7 +418,8 @@ export class CompromiseSimulationEngine {
       const agent = graph.nodes.find(
         (node) =>
           node.id === agentId &&
-          node.type === "agent",
+          node.type === "agent" &&
+          node.workspaceId === workspaceId,
       );
 
       if (!agent) {
@@ -481,7 +486,9 @@ export class CompromiseSimulationEngine {
     agentNodeId: string,
   ): CompromiseSimulationSnapshot {
     const nodesById = new Map(
-      graph.nodes.map((node) => [node.id, node]),
+      graph.nodes
+        .filter((node) => node.workspaceId === workspaceId)
+        .map((node) => [node.id, node]),
     );
 
     const outgoing = new Map<
