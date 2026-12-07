@@ -102,18 +102,38 @@ function validateWindow(
   };
 }
 
-function inWindow(
-  event: EnterpriseUsageEvent,
-  startMs: number,
-  endMs: number,
-): boolean {
-  const createdMs =
-    Date.parse(event.createdAt);
+function groupKey(
+  providerId: string,
+  modelId: string,
+  agentId: string,
+): string {
+  return JSON.stringify([
+    providerId,
+    modelId,
+    agentId,
+  ]);
+}
 
-  return (
-    createdMs >= startMs &&
-    createdMs < endMs
-  );
+function eventFingerprint(
+  event: EnterpriseUsageEvent,
+  createdMs: number,
+): string {
+  return JSON.stringify([
+    event.workspaceId,
+    event.traceId,
+    event.decisionId,
+    event.executionId,
+    event.evidenceId,
+    event.agentId,
+    event.providerId,
+    event.modelId,
+    event.eventType,
+    event.outcome,
+    createdMs,
+    event.usage.promptTokens,
+    event.usage.completionTokens,
+    event.usage.totalTokens,
+  ]);
 }
 
 export class EnterpriseUsageMetering {
@@ -130,8 +150,8 @@ export class EnterpriseUsageMetering {
     const validated =
       validateWindow(window);
 
-    const seenEventIds =
-      new Set<string>();
+    const seenEvents =
+      new Map<string, string>();
 
     const groups =
       new Map<
@@ -158,33 +178,63 @@ export class EnterpriseUsageMetering {
         continue;
       }
 
-      if (
-        seenEventIds.has(
-          event.eventId,
-        )
-      ) {
-        continue;
-      }
-
-      if (
-        !inWindow(
-          event,
-          validated.startMs,
-          validated.endMs,
-        )
-      ) {
-        continue;
-      }
-
-      seenEventIds.add(
+      requireNonEmpty(
+        "event.eventId",
         event.eventId,
       );
 
-      const key = [
+      const createdMs =
+        parseTimestamp(
+          "event.createdAt",
+          event.createdAt,
+        );
+
+      const fingerprint =
+        eventFingerprint(
+          event,
+          createdMs,
+        );
+
+      const existingFingerprint =
+        seenEvents.get(
+          event.eventId,
+        );
+
+      if (
+        existingFingerprint !==
+        undefined
+      ) {
+        if (
+          existingFingerprint !==
+          fingerprint
+        ) {
+          throw new Error(
+            "[METERING:DUPLICATE] eventId already metered with different usage identity",
+          );
+        }
+
+        continue;
+      }
+
+      seenEvents.set(
+        event.eventId,
+        fingerprint,
+      );
+
+      if (
+        createdMs <
+          validated.startMs ||
+        createdMs >=
+          validated.endMs
+      ) {
+        continue;
+      }
+
+      const key = groupKey(
         event.providerId,
         event.modelId,
         event.agentId,
-      ].join("::");
+      );
 
       const current =
         groups.get(key) ?? {
