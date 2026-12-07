@@ -51,8 +51,7 @@ export function matchesEnterpriseRealtimeSubscription(
   }
 
   if (
-    subscription.eventTypes &&
-    subscription.eventTypes.length > 0 &&
+    subscription.eventTypes !== undefined &&
     !subscription.eventTypes.includes(event.type)
   ) {
     return false;
