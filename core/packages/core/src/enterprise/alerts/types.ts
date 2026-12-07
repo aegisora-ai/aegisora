@@ -113,6 +113,20 @@ function assertNonEmpty(
   }
 }
 
+function assertValidDate(
+  value: Date,
+  field: string,
+): void {
+  if (
+    !(value instanceof Date) ||
+    Number.isNaN(value.getTime())
+  ) {
+    throw new Error(
+      `Enterprise alert ${field} must be a valid Date.`,
+    );
+  }
+}
+
 export function assertEnterpriseAlertRule(
   rule: EnterpriseAlertRule,
 ): void {
@@ -142,4 +156,7 @@ export function assertEnterpriseAlertRule(
       "Enterprise alert dedupeWindowMs must be a non-negative integer.",
     );
   }
+
+  assertValidDate(rule.createdAt, "createdAt");
+  assertValidDate(rule.updatedAt, "updatedAt");
 }
