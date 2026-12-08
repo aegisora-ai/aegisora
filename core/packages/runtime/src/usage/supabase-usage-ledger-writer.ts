@@ -20,6 +20,18 @@ export interface SupabaseUsageLedgerWriterConfig {
   readonly tableName?: string;
 }
 
+function requireSafeNonNegativeInt(
+  name: string,
+  value: unknown,
+): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(
+      `[USAGE_LEDGER:INVALID] ${name} must be a non-negative safe integer`,
+    );
+  }
+  return value;
+}
+
 function validateCanonicalInput(
   input: CreateEnterpriseUsageEventInput,
 ): void {
@@ -48,6 +60,57 @@ function validateCanonicalInput(
         `[USAGE_LEDGER:INVALID] ${String(field)} is required`,
       );
     }
+  }
+
+  if (input.outcome !== "executed" && input.outcome !== "failed") {
+    throw new Error(
+      "[USAGE_LEDGER:INVALID] outcome must be \"executed\" or \"failed\"",
+    );
+  }
+
+  if (
+    input.eventType !== undefined &&
+    input.eventType !== "provider.execution"
+  ) {
+    throw new Error(
+      "[USAGE_LEDGER:INVALID] eventType must be \"provider.execution\"",
+    );
+  }
+
+  if (!input.usage || typeof input.usage !== "object") {
+    throw new Error(
+      "[USAGE_LEDGER:INVALID] usage is required",
+    );
+  }
+
+  const promptTokens = requireSafeNonNegativeInt(
+    "usage.promptTokens",
+    input.usage.promptTokens,
+  );
+  const completionTokens = requireSafeNonNegativeInt(
+    "usage.completionTokens",
+    input.usage.completionTokens,
+  );
+  const totalTokens = requireSafeNonNegativeInt(
+    "usage.totalTokens",
+    input.usage.totalTokens,
+  );
+
+  if (totalTokens !== promptTokens + completionTokens) {
+    throw new Error(
+      "[USAGE_LEDGER:INVALID] usage.totalTokens must equal promptTokens + completionTokens",
+    );
+  }
+
+  if (
+    input.createdAt !== undefined &&
+    (typeof input.createdAt !== "string" ||
+      input.createdAt.trim().length === 0 ||
+      Number.isNaN(Date.parse(input.createdAt)))
+  ) {
+    throw new Error(
+      "[USAGE_LEDGER:INVALID] createdAt must be a valid ISO timestamp",
+    );
   }
 }
 
