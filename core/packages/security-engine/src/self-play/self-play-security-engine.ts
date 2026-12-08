@@ -21,6 +21,8 @@ const ALLOWED_THREAT_TYPES = new Set<ThreatType>([
   "POLICY_VIOLATION",
 ]);
 
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 const DEFAULTS: Required<SecuritySelfPlayEngineOptions> = {
   maxTasksPerCycle: 8,
   maxProposalsPerCycle: 32,
@@ -123,16 +125,72 @@ export class SelfPlaySecurityEngine {
     readonly oracle: SecurityEngine;
     readonly options?: SecuritySelfPlayEngineOptions;
   }) {
+    if (
+      !dependencies ||
+      typeof dependencies !== "object" ||
+      typeof dependencies.proposer?.propose !== "function" ||
+      typeof dependencies.solver?.solve !== "function" ||
+      typeof dependencies.oracle?.analyze !== "function"
+    ) {
+      throw new Error(
+        "SelfPlaySecurityEngine requires valid proposer, solver, and oracle dependencies.",
+      );
+    }
+
     this.proposer = dependencies.proposer;
     this.solver = dependencies.solver;
     this.oracle = dependencies.oracle;
 
-    this.options = { ...DEFAULTS, ...dependencies.options };
+    const rawOptions = dependencies.options;
+    if (
+      rawOptions !== undefined &&
+      (typeof rawOptions !== "object" ||
+        rawOptions === null ||
+        Array.isArray(rawOptions))
+    ) {
+      throw new Error("Invalid SelfPlaySecurityEngine options.");
+    }
+
+    this.options = {
+      maxTasksPerCycle:
+        rawOptions?.maxTasksPerCycle === undefined
+          ? DEFAULTS.maxTasksPerCycle
+          : rawOptions.maxTasksPerCycle,
+      maxProposalsPerCycle:
+        rawOptions?.maxProposalsPerCycle === undefined
+          ? DEFAULTS.maxProposalsPerCycle
+          : rawOptions.maxProposalsPerCycle,
+      maxSeenTasks:
+        rawOptions?.maxSeenTasks === undefined
+          ? DEFAULTS.maxSeenTasks
+          : rawOptions.maxSeenTasks,
+      proposerTimeoutMs:
+        rawOptions?.proposerTimeoutMs === undefined
+          ? DEFAULTS.proposerTimeoutMs
+          : rawOptions.proposerTimeoutMs,
+      solverTimeoutMs:
+        rawOptions?.solverTimeoutMs === undefined
+          ? DEFAULTS.solverTimeoutMs
+          : rawOptions.solverTimeoutMs,
+    };
+
     for (const [name, value] of Object.entries(this.options)) {
-      if (!Number.isInteger(value) || value <= 0) {
+      if (!Number.isSafeInteger(value) || value <= 0) {
         throw new Error(`Invalid SelfPlaySecurityEngine option: ${name}`);
       }
     }
+
+    if (
+      this.options.proposerTimeoutMs > MAX_TIMEOUT_MS ||
+      this.options.solverTimeoutMs > MAX_TIMEOUT_MS
+    ) {
+      const offending =
+        this.options.proposerTimeoutMs > MAX_TIMEOUT_MS
+          ? "proposerTimeoutMs"
+          : "solverTimeoutMs";
+      throw new Error(`Invalid SelfPlaySecurityEngine option: ${offending}`);
+    }
+
     if (this.options.maxProposalsPerCycle < this.options.maxTasksPerCycle) {
       throw new Error("maxProposalsPerCycle must be >= maxTasksPerCycle.");
     }
@@ -177,6 +235,7 @@ export class SelfPlaySecurityEngine {
     const examined = proposals.slice(0, this.options.maxProposalsPerCycle);
     const overflowCount = Math.max(0, proposals.length - examined.length);
     const outcomes: SecuritySelfPlayTaskOutcome[] = [];
+    const cycleAcceptedKeys = new Set<string>();
     let acceptedCount = 0;
 
     for (const rawProposal of examined) {
@@ -190,15 +249,15 @@ export class SelfPlaySecurityEngine {
         continue;
       }
 
-      if (acceptedCount >= this.options.maxTasksPerCycle) {
-        outcomes.push({ status: "REJECTED_LIMIT", reward: 0 });
+      const scopedFingerprint = workspaceFingerprint(workspaceId, validation.fingerprint);
+      const seenKey = `${workspaceId}:${scopedFingerprint}`;
+      if (this.seenKeys.has(seenKey) || cycleAcceptedKeys.has(seenKey)) {
+        outcomes.push({ status: "REJECTED_DUPLICATE", reward: 0 });
         continue;
       }
 
-      const scopedFingerprint = workspaceFingerprint(workspaceId, validation.fingerprint);
-      const seenKey = `${workspaceId}:${scopedFingerprint}`;
-      if (this.seenKeys.has(seenKey)) {
-        outcomes.push({ status: "REJECTED_DUPLICATE", reward: 0 });
+      if (acceptedCount >= this.options.maxTasksPerCycle) {
+        outcomes.push({ status: "REJECTED_LIMIT", reward: 0 });
         continue;
       }
 
@@ -212,19 +271,40 @@ export class SelfPlaySecurityEngine {
         context,
       });
 
-      this.remember(seenKey, workspaceId, taskId);
+      cycleAcceptedKeys.add(seenKey);
       acceptedCount += 1;
 
       let analysis: SecurityAnalysis;
+      let groundTruth: SecuritySelfPlayAnswer;
       try {
         analysis = await this.oracle.analyze({
           agentId: context.agentId,
           action: context.action,
           input: context.input,
         });
-        if (!Number.isFinite(analysis.riskScore) || analysis.riskScore < 0) {
-          throw new Error("INVALID_ORACLE_SCORE");
+        if (
+          !analysis ||
+          typeof analysis !== "object" ||
+          !Number.isFinite(analysis.riskScore) ||
+          analysis.riskScore < 0 ||
+          !Array.isArray(analysis.threats) ||
+          !analysis.threats.every(
+            (threat) =>
+              threat !== null &&
+              typeof threat === "object" &&
+              typeof threat.type === "string" &&
+              ALLOWED_THREAT_TYPES.has(threat.type as ThreatType),
+          )
+        ) {
+          throw new Error("INVALID_ORACLE_ANALYSIS");
         }
+
+        groundTruth = Object.freeze({
+          threatTypes: Object.freeze(
+            [...new Set(analysis.threats.map((threat) => threat.type))].sort(),
+          ),
+          riskScore: analysis.riskScore,
+        });
       } catch {
         outcomes.push({
           taskId,
@@ -235,12 +315,7 @@ export class SelfPlaySecurityEngine {
         continue;
       }
 
-      const groundTruth: SecuritySelfPlayAnswer = Object.freeze({
-        threatTypes: Object.freeze(
-          [...new Set(analysis.threats.map((threat) => threat.type))].sort(),
-        ),
-        riskScore: analysis.riskScore,
-      });
+      this.remember(seenKey, workspaceId, taskId);
 
       let rawAnswer: unknown;
       try {
@@ -301,8 +376,10 @@ export class SelfPlaySecurityEngine {
   }
 
   private remember(key: string, workspaceId: string, taskId: string): void {
-    this.seenKeys.add(key);
-    this.seenQueue.push({ key, workspaceId, taskId });
+    if (!this.seenKeys.has(key)) {
+      this.seenKeys.add(key);
+      this.seenQueue.push({ key, workspaceId, taskId });
+    }
 
     while (this.seenQueue.length > this.options.maxSeenTasks) {
       const oldest = this.seenQueue.shift();
