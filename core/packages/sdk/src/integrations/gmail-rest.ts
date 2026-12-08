@@ -40,9 +40,48 @@ interface RuntimeGlobals {
 const g = globalThis as unknown as RuntimeGlobals;
 const BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
 const SUMMARY_HEADERS = "metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Date";
+const MESSAGE_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const MAX_GMAIL_RESULTS = 500;
 
 function rec(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function splitAddressList(raw: string): string[] {
+  const out: string[] = [];
+  let current = "";
+  let inQuotes = false;
+  let escaped = false;
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!;
+    if (escaped) {
+      current += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\" && inQuotes) {
+      current += ch;
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inQuotes = !inQuotes;
+      current += ch;
+      continue;
+    }
+    if (ch === "," && !inQuotes) {
+      const trimmed = current.trim();
+      if (trimmed.length > 0) out.push(trimmed);
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+
+  const tail = current.trim();
+  if (tail.length > 0) out.push(tail);
+  return out;
 }
 
 function toBase64(text: string): string {
@@ -71,7 +110,7 @@ function headerMap(headers: unknown): Map<string, string> {
 
 function toSummary(raw: unknown): GmailMessageSummary {
   const r = rec(raw);
-  if (typeof r.id !== "string") throw new Error("Unexpected Gmail API response.");
+  if (typeof r.id !== "string" || !r.id.trim()) throw new Error("Unexpected Gmail API response.");
   const h = headerMap(rec(r.payload).headers);
   const from = h.get("from");
   const to = h.get("to");
@@ -81,18 +120,34 @@ function toSummary(raw: unknown): GmailMessageSummary {
     id: r.id,
     ...(typeof r.threadId === "string" ? { threadId: r.threadId } : {}),
     ...(from !== undefined ? { from } : {}),
-    ...(to !== undefined ? { to: to.split(",").map((s) => s.trim()).filter(Boolean) } : {}),
+    ...(to !== undefined ? { to: splitAddressList(to) } : {}),
     ...(subject !== undefined ? { subject } : {}),
     ...(typeof r.snippet === "string" ? { snippet: r.snippet } : {}),
     ...(date !== undefined ? { date } : {}),
   };
 }
 
+function normalizeMimeType(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.split(";")[0]!.trim().toLowerCase();
+}
+
+function isAttachmentPart(part: Record<string, unknown>): boolean {
+  if (typeof part.filename === "string" && part.filename.trim().length > 0) {
+    return true;
+  }
+  const disposition = headerMap(part.headers).get("content-disposition");
+  return typeof disposition === "string" && /^attachment\b/i.test(disposition.trim());
+}
+
 function findPlainText(part: unknown, depth: number): string | undefined {
   if (depth > 8) return undefined;
   const p = rec(part);
+  if (isAttachmentPart(p)) return undefined;
   const body = rec(p.body);
-  if (p.mimeType === "text/plain" && typeof body.data === "string") return fromBase64Url(body.data);
+  if (normalizeMimeType(p.mimeType) === "text/plain" && typeof body.data === "string") {
+    return fromBase64Url(body.data);
+  }
   if (Array.isArray(p.parts)) {
     for (const child of p.parts) {
       const found = findPlainText(child, depth + 1);
@@ -103,6 +158,7 @@ function findPlainText(part: unknown, depth: number): string | undefined {
 }
 
 function noLineBreaks(value: string, field: string): string {
+  if (typeof value !== "string") throw new Error(`${field} must be a string.`);
   if (/[\r\n]/.test(value)) throw new Error(`${field} must not contain line breaks.`);
   return value;
 }
@@ -113,8 +169,29 @@ function encodeSubject(subject: string): string {
 }
 
 function buildRfc822(request: GmailSendRequest): string {
-  const to = request.to.map((a) => noLineBreaks(a, "to"));
-  const cc = (request.cc ?? []).map((a) => noLineBreaks(a, "cc"));
+  if (!request || typeof request !== "object") {
+    throw new Error("sendMessage request must be an object.");
+  }
+  if (!Array.isArray(request.to) || request.to.length === 0) {
+    throw new Error("to must be a non-empty list of recipient addresses.");
+  }
+  if (request.cc !== undefined && !Array.isArray(request.cc)) {
+    throw new Error("cc must be an array when provided.");
+  }
+  if (typeof request.body !== "string") {
+    throw new Error("body must be a string.");
+  }
+
+  const to = request.to.map((a) => {
+    const clean = noLineBreaks(a, "to").trim();
+    if (!clean) throw new Error("to contains an empty recipient address.");
+    return clean;
+  });
+  const cc = (request.cc ?? []).map((a) => {
+    const clean = noLineBreaks(a, "cc").trim();
+    if (!clean) throw new Error("cc contains an empty recipient address.");
+    return clean;
+  });
   const subject = noLineBreaks(request.subject, "subject");
   const lines = [
     `To: ${to.join(", ")}`,
@@ -172,11 +249,26 @@ export function createGmailRestClient(options: GmailRestClientOptions): GmailCli
 
   return {
     async searchMessages(query): Promise<GmailMessageSummary[]> {
-      const qs = `maxResults=${query.maxResults}` + (query.query ? `&q=${encodeURIComponent(query.query)}` : "");
+      if (
+        !query ||
+        typeof query !== "object" ||
+        !Number.isInteger(query.maxResults) ||
+        query.maxResults < 1 ||
+        query.maxResults > MAX_GMAIL_RESULTS
+      ) {
+        throw new Error(`maxResults must be an integer between 1 and ${MAX_GMAIL_RESULTS}.`);
+      }
+      if (query.query !== undefined && typeof query.query !== "string") {
+        throw new Error("query must be a string when provided.");
+      }
+      const trimmedQuery = query.query?.trim();
+      const qs =
+        `maxResults=${query.maxResults}` +
+        (trimmedQuery ? `&q=${encodeURIComponent(trimmedQuery)}` : "");
       const list = rec(await call(`/messages?${qs}`, {}));
       const ids = (Array.isArray(list.messages) ? list.messages : [])
         .map((m) => rec(m).id)
-        .filter((x): x is string => typeof x === "string")
+        .filter((x): x is string => typeof x === "string" && MESSAGE_ID.test(x))
         .slice(0, query.maxResults);
       return Promise.all(
         ids.map(async (id) =>
@@ -186,6 +278,9 @@ export function createGmailRestClient(options: GmailRestClientOptions): GmailCli
     },
 
     async getMessage(id): Promise<GmailMessage> {
+      if (typeof id !== "string" || !MESSAGE_ID.test(id)) {
+        throw new Error("Gmail message id is invalid.");
+      }
       const raw = await call(`/messages/${encodeURIComponent(id)}?format=full`, {});
       const body = findPlainText(rec(raw).payload, 0);
       return { ...toSummary(raw), ...(body !== undefined ? { body } : {}) };
