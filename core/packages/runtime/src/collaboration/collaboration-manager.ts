@@ -52,19 +52,57 @@ export class CollaborationManager {
     }
   }
 
+  private assertRegisteredActor(
+    actorId: string,
+  ): void {
+    if (
+      typeof actorId !== "string" ||
+      !actorId.trim() ||
+      !this.agentRegistry.getById(actorId)
+    ) {
+      throw new Error(
+        `[ENFORCEMENT:BLOCK] Unknown or unregistered agent identity: ${String(actorId)}`,
+      );
+    }
+  }
+
+  private cloneTaskResult(
+    value: unknown,
+  ): unknown {
+    try {
+      return structuredClone(value);
+    } catch {
+      throw new Error(
+        "[ENFORCEMENT:BLOCK] Collaboration task result must be structured-cloneable.",
+      );
+    }
+  }
+
   async createTeam(
     actorId: string,
     name: string,
     members: string[],
   ): Promise<AgentTeam> {
 
+    this.assertRegisteredActor(actorId);
+
+    if (!Array.isArray(members)) {
+      throw new Error(
+        "Team members must be an array of agent IDs.",
+      );
+    }
+
     const uniqueMembers =
       [...new Set(members)];
 
     for (const memberId of uniqueMembers) {
-      if (!this.agentRegistry.getById(memberId)) {
+      if (
+        typeof memberId !== "string" ||
+        !memberId.trim() ||
+        !this.agentRegistry.getById(memberId)
+      ) {
         throw new Error(
-          `Cannot create team with unregistered agent: ${memberId}`,
+          `Cannot create team with unregistered agent: ${String(memberId)}`,
         );
       }
     }
@@ -79,11 +117,20 @@ export class CollaborationManager {
         "createTeam",
         {
           name,
-          members: uniqueMembers,
+          members: [...uniqueMembers],
         },
       );
 
     this.assertAllowed(enforcement);
+
+    this.assertRegisteredActor(actorId);
+    for (const memberId of uniqueMembers) {
+      if (!this.agentRegistry.getById(memberId)) {
+        throw new Error(
+          `Cannot create team with unregistered agent: ${memberId}`,
+        );
+      }
+    }
 
     const team: AgentTeam = {
       id: crypto.randomUUID(),
@@ -109,7 +156,14 @@ export class CollaborationManager {
   }
 
   private cloneTask(task: CollaborationTask): CollaborationTask {
-    return { ...task };
+    if (!("result" in task)) {
+      return { ...task };
+    }
+
+    return {
+      ...task,
+      result: this.cloneTaskResult(task.result),
+    };
   }
 
   async assignTask(
@@ -118,6 +172,8 @@ export class CollaborationManager {
     agentId: string,
     goal: string,
   ): Promise<CollaborationTask> {
+
+    this.assertRegisteredActor(actorId);
 
     const team =
       this.teams.get(teamId);
@@ -157,6 +213,21 @@ export class CollaborationManager {
 
     this.assertAllowed(enforcement);
 
+    const latestTeam =
+      this.teams.get(teamId);
+
+    if (!latestTeam) {
+      throw new Error("Team not found");
+    }
+
+    this.assertRegisteredActor(actorId);
+
+    if (!this.agentRegistry.getById(agentId)) {
+      throw new Error(
+        `Assigned agent is not registered: ${agentId}`,
+      );
+    }
+
     const task: CollaborationTask = {
       id: crypto.randomUUID(),
       teamId,
@@ -178,6 +249,8 @@ export class CollaborationManager {
     taskId: string,
     result: unknown,
   ): Promise<CollaborationTask> {
+
+    this.assertRegisteredActor(actorId);
 
     const task =
       this.tasks.get(taskId);
@@ -211,6 +284,9 @@ export class CollaborationManager {
       );
     }
 
+    const resultSnapshot =
+      this.cloneTaskResult(result);
+
     const enforcement =
       await this.authorize(
         actorId,
@@ -224,9 +300,15 @@ export class CollaborationManager {
 
     this.assertAllowed(enforcement);
 
+    this.assertRegisteredActor(actorId);
+
     const latestTask = this.tasks.get(taskId);
     if (!latestTask) {
       throw new Error("Task not found");
+    }
+
+    if (!this.teams.has(latestTask.teamId)) {
+      throw new Error("Team not found");
     }
 
     if (latestTask.status === "completed") {
@@ -236,7 +318,7 @@ export class CollaborationManager {
     }
 
     latestTask.status = "completed";
-    latestTask.result = result;
+    latestTask.result = resultSnapshot;
 
     return this.cloneTask(latestTask);
   }
