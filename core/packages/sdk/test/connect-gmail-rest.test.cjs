@@ -88,3 +88,83 @@ test("invalid token and options are rejected", async () => {
   assert.throws(() => createGmailRestClient({}));
   assert.throws(() => createGmailRestClient({ getAccessToken: async () => "t", fetch: f, timeoutMs: 5 }));
 });
+
+test("preserves quoted display-name commas when splitting To header", async () => {
+  const { f } = makeFetch(() => ({
+    json: {
+      id: "m-quoted",
+      payload: {
+        headers: [
+          {
+            name: "To",
+            value: '"Doe, Jane" <jane@example.com>, "Smith, \\"Jr.\\", Bob" <bob@example.com>, alice@example.com',
+          },
+        ],
+      },
+    },
+  }));
+  const m = await client(f).getMessage("m-quoted");
+  assert.deepEqual(m.to, [
+    '"Doe, Jane" <jane@example.com>',
+    '"Smith, \\"Jr.\\", Bob" <bob@example.com>',
+    "alice@example.com",
+  ]);
+});
+
+test("read handles uppercase/parameterized text/plain and skips .txt attachments", async () => {
+  const { f } = makeFetch(() => ({
+    json: {
+      id: "m-att",
+      payload: {
+        mimeType: "multipart/mixed",
+        headers: [],
+        parts: [
+          {
+            mimeType: "text/plain",
+            filename: "attachment.txt",
+            body: { data: b64("attachment content 1") },
+          },
+          {
+            mimeType: "text/plain",
+            headers: [{ name: "Content-Disposition", value: 'attachment; filename="notes.txt"' }],
+            body: { data: b64("attachment content 2") },
+          },
+          {
+            mimeType: "multipart/alternative",
+            parts: [
+              {
+                mimeType: 'TEXT/PLAIN; charset="UTF-8"',
+                body: { data: b64("Actual inline body") },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  }));
+  const m = await client(f).getMessage("m-att");
+  assert.equal(m.body, "Actual inline body");
+});
+
+test("rejects invalid getMessage id, searchMessages maxResults, and empty sendMessage recipients before touching token or fetch", async () => {
+  let tokenCalls = 0;
+  const { f, calls } = makeFetch(() => ({ json: { id: "x" } }));
+  const c = createGmailRestClient({
+    getAccessToken: async () => {
+      tokenCalls += 1;
+      return TOKEN;
+    },
+    fetch: f,
+  });
+
+  await assert.rejects(() => c.getMessage(""), /message id is invalid/);
+  await assert.rejects(() => c.getMessage("../messages"), /message id is invalid/);
+  await assert.rejects(() => c.searchMessages({ maxResults: 0 }), /maxResults must be an integer/);
+  await assert.rejects(() => c.searchMessages({ maxResults: Number.NaN }), /maxResults must be an integer/);
+  await assert.rejects(() => c.searchMessages({ maxResults: 501 }), /maxResults must be an integer/);
+  await assert.rejects(() => c.sendMessage({ to: [], subject: "s", body: "b" }), /non-empty list/);
+  await assert.rejects(() => c.sendMessage({ to: ["   "], subject: "s", body: "b" }), /empty recipient/);
+
+  assert.equal(tokenCalls, 0);
+  assert.equal(calls.length, 0);
+});
