@@ -8,7 +8,11 @@ const crypto = require("node:crypto");
 const { AegisoraClient, gmailConnector, GMAIL_TOOL_NAMES, createHmacApproverVerifier } = require("../../core/packages/sdk/dist/index.js");
 
 const HOST = "127.0.0.1";
-const PORT = Number(process.env.PORT || 4545);
+const rawPort = process.env.PORT !== undefined && process.env.PORT !== "" ? Number(process.env.PORT) : 4545;
+if (!Number.isInteger(rawPort) || rawPort < 0 || rawPort > 65535) {
+  throw new Error("PORT must be an integer between 0 and 65535.");
+}
+const PORT = rawPort;
 const LIVE = process.env.LIVE_GMAIL === "1";
 const DEMO_TO = process.env.DEMO_TO || "";
 const secret = process.env.APPROVER_SECRET || crypto.randomBytes(32).toString("hex");
@@ -40,8 +44,21 @@ client.useApproverVerifier(verifier);
 const tools = client.protectTools(gmailConnector(gmail, { agentId: AGENT_ID, contractId: "task-demo" }));
 const sendTool = tools.find((t) => t.name === GMAIL_TOOL_NAMES.send);
 const inputs = new Map();
+let simulateChain = Promise.resolve();
 
-async function simulate(long) {
+function runSimulateExclusive(long) {
+  const next = simulateChain.then(
+    () => simulateOnce(long),
+    () => simulateOnce(long),
+  );
+  simulateChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
+async function simulateOnce(long) {
   const input = {
     to: [DEMO_TO || "customer@example.com"],
     subject: "Your refund has been processed",
@@ -58,6 +75,10 @@ async function simulate(long) {
     if (created) inputs.set(created.approvalId, input);
     return { outcome: "awaiting-approval", approvalId: created ? created.approvalId : null };
   }
+}
+
+function simulate(long) {
+  return runSimulateExclusive(long);
 }
 
 const STATIC = {
@@ -86,17 +107,40 @@ function serveStatic(res, entry) {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let settled = false;
     const chunks = [];
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    const succeed = (val) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
     req.on("data", (c) => {
+      if (settled) return;
       size += c.length;
-      if (size > 65536) { reject(new Error("body too large")); req.destroy(); return; }
+      if (size > 65536) { fail(new Error("body too large")); req.destroy(); return; }
       chunks.push(c);
     });
     req.on("end", () => {
-      if (chunks.length === 0) return resolve({});
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))); } catch { reject(new Error("invalid JSON")); }
+      if (settled) return;
+      const raw = Buffer.concat(chunks).toString("utf8").trim();
+      if (raw.length === 0) return succeed({});
+      let parsed;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        return fail(new Error("invalid JSON"));
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return fail(new Error("JSON body must be an object"));
+      }
+      succeed(parsed);
     });
-    req.on("error", reject);
+    req.on("error", fail);
   });
 }
 function authenticate(req) {
@@ -105,10 +149,18 @@ function authenticate(req) {
   try { return verifier.verify(h.slice(7)); } catch { return null; }
 }
 
+function getBoundPort() {
+  const addr = server.address();
+  return addr && typeof addr === "object" && typeof addr.port === "number" ? addr.port : PORT;
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const host = String(req.headers.host || "");
-    if (host !== HOST + ":" + PORT && host !== "localhost:" + PORT) return sendJson(res, 403, { error: "forbidden host" });
+    const boundPort = getBoundPort();
+    if (host !== HOST + ":" + boundPort && host !== "localhost:" + boundPort) {
+      return sendJson(res, 403, { error: "forbidden host" });
+    }
     const url = new URL(req.url || "/", "http://" + host);
     if (req.method === "GET" && STATIC[url.pathname]) return serveStatic(res, STATIC[url.pathname]);
     if (!url.pathname.startsWith("/api/")) return sendJson(res, 404, { error: "not found" });
@@ -126,13 +178,10 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/api/approve") {
       const rec = client.approvals.approve({ approvalId: body.approvalId, credential: token });
       const input = inputs.get(body.approvalId);
+      inputs.delete(body.approvalId);
       let sent = null;
       if (input) {
-        try {
-          sent = await sendTool.execute(input, { approvalId: body.approvalId });
-        } finally {
-          inputs.delete(body.approvalId);
-        }
+        sent = await sendTool.execute(input, { approvalId: body.approvalId });
       }
       return sendJson(res, 200, { status: rec.status, sent });
     }
@@ -143,12 +192,20 @@ const server = http.createServer(async (req, res) => {
     }
     return sendJson(res, 404, { error: "not found" });
   } catch (e) {
-    return sendJson(res, 400, { error: String((e && e.message) || e) });
+    if (!res.headersSent) {
+      return sendJson(res, 400, { error: String((e && e.message) || e) });
+    }
+    res.end();
   }
 });
 
-server.listen(PORT, HOST, () => {
-  console.log("Approvals console: http://" + HOST + ":" + PORT + "/  (" + (LIVE ? "LIVE Gmail" : "fake Gmail") + ")");
-  console.log("Sign in with one of these credentials (demo only; in production they come from your SSO):");
-  for (const a of approvers) console.log("  " + a + ": " + verifier.issue(a));
-});
+if (require.main === module) {
+  server.listen(PORT, HOST, () => {
+    const actualPort = getBoundPort();
+    console.log("Approvals console: http://" + HOST + ":" + actualPort + "/  (" + (LIVE ? "LIVE Gmail" : "fake Gmail") + ")");
+    console.log("Sign in with one of these credentials (demo only; in production they come from your SSO):");
+    for (const a of approvers) console.log("  " + a + ": " + verifier.issue(a));
+  });
+}
+
+module.exports = { server, simulate, verifier, client };
