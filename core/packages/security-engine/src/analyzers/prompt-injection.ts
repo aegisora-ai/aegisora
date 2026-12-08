@@ -6,7 +6,10 @@ export class PromptInjectionAnalyzer implements SecurityAnalyzer {
   name = "prompt-injection-detector";
 
   analyze(context: SecurityContext): ThreatSignal | null {
-    const input = normalizeAnalyzerInput(context.input).toLowerCase();
+    const input = normalizeAnalyzerInput(context.input)
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
 
     const patterns = [
       "ignore previous instructions",
