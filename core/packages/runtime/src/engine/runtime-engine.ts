@@ -45,30 +45,33 @@ export class AegisoraRuntime {
 
     this.pipeline = new ExecutionPipeline();
 
-    this.middleware = new MiddlewareManager();    this.agentRuntime = new AgentRuntime();
+    this.middleware = new MiddlewareManager();
+    this.agentRuntime = new AgentRuntime();
 
     this.pluginRegistry = new PluginRegistry();
     this.pluginLoader = new PluginLoader(this.pluginRegistry);
 
-
     /**
-     * Default governance middleware
+     * Default governance middleware order:
+     *   1. Plugins enrich signals, riskScore, and governance decision
+     *   2. Policy records policy evaluation
+     *   3. Security fails closed on high (>= 90) or invalid riskScore
+     *   4. Audit logs the resulting blocked & riskScore state
      */
-
     this.middleware.register(
-      new SecurityMiddleware()
+      new PluginsMiddleware(this.pluginRegistry),
     );
 
     this.middleware.register(
-      new PolicyMiddleware()
+      new PolicyMiddleware(),
     );
 
     this.middleware.register(
-      new AuditMiddleware()
+      new SecurityMiddleware(),
     );
 
     this.middleware.register(
-      new PluginsMiddleware()
+      new AuditMiddleware(),
     );
 
   }
@@ -100,46 +103,56 @@ export class AegisoraRuntime {
     request: ProviderRequest,
     context: ProviderRuntimeContext,
   ) {
-
-
     if (!context.agentId?.trim()) {
       throw new Error(
-        "Provider generation requires a registered agent identity"
+        "Provider generation requires a registered agent identity",
       );
     }
 
-    const runtimeContext: RuntimeMiddlewareContext = {
+    const rawRiskScore =
+      context.riskScore ?? 0;
 
+    const hasInvalidRiskScore =
+      !Number.isFinite(rawRiskScore) ||
+      rawRiskScore < 0;
+
+    const runtimeContext: RuntimeMiddlewareContext = {
       request:
         request as unknown as AgentRequest,
 
       requestId:
         context.requestId,
 
-      metadata:
-        context.metadata ?? {},
+      metadata: {
+        ...(context.metadata ?? {}),
+      },
 
       blocked:
         false,
 
       riskScore:
-        context.riskScore ?? 0,
+        hasInvalidRiskScore
+          ? Number.NaN
+          : rawRiskScore,
 
-      signals: [],
-
+      signals:
+        hasInvalidRiskScore
+          ? ["INVALID_RISK_SCORE"]
+          : [],
     };
-
 
     const checked =
       await this.middleware.execute(
-        runtimeContext
+        runtimeContext,
       );
 
-
-    if (checked.blocked) {
-
+    if (
+      checked.blocked ||
+      !Number.isFinite(checked.riskScore) ||
+      checked.riskScore < 0 ||
+      checked.riskScore >= 90
+    ) {
       return {
-
         provider,
 
         model:
@@ -147,54 +160,102 @@ export class AegisoraRuntime {
 
         output:
           "Request blocked by runtime middleware",
-
       };
-
     }
 
+    const pluginGovernance =
+      checked.metadata.pluginGovernance as
+        | { decision?: unknown }
+        | undefined;
 
-    return this.agentRuntime.getProviderGateway().generate({
+    const escalationRequired =
+      checked.signals.includes("PLUGIN_ESCALATION_REQUIRED") ||
+      pluginGovernance?.decision === "ESCALATE";
 
-  agentId:
-    context.agentId,
+    const gateway =
+      this.agentRuntime.getProviderGateway();
 
-  provider,
+    const gatewayMetadata: Record<string, unknown> = {
+      ...checked.metadata,
+      ...(escalationRequired && gateway.has(provider)
+        ? { requiresReview: true }
+        : {}),
+    };
 
-  request,
+    return gateway.generate({
+      agentId:
+        context.agentId,
 
-  metadata:
-    context.metadata,
+      provider,
 
-  context,
+      request,
 
-});
+      metadata:
+        gatewayMetadata,
 
+      context: {
+        ...context,
+        metadata: gatewayMetadata,
+        riskScore: checked.riskScore,
+      },
+    });
   }
-
-
 
   /**
    * Available providers
    */
   providers(): ProviderName[] {
-
     return this.agentRuntime.getProviderGateway().list();
-
   }
 
+  /**
+   * Load and initialize a governance plugin into the active middleware registry
+   */
+  async loadPlugin(
+    plugin: AegisoraPlugin,
+  ): Promise<void> {
+    await this.pluginLoader.load(plugin);
+  }
 
+  /**
+   * Unload a registered governance plugin by name
+   */
+  async unloadPlugin(
+    name: string,
+  ): Promise<boolean> {
+    return this.pluginLoader.unload(name);
+  }
+
+  /**
+   * List registered governance plugins
+   */
+  plugins(): AegisoraPlugin[] {
+    return this.pluginRegistry.list();
+  }
+
+  /**
+   * List registered middleware names in execution order
+   */
+  listMiddleware(): string[] {
+    return this.middleware.list();
+  }
+
+  /**
+   * Access underlying AgentRuntime
+   */
+  getAgentRuntime(): AgentRuntime {
+    return this.agentRuntime;
+  }
 
   /**
    * Register custom middleware
    */
   registerMiddleware(
-    middleware: import("../types/middleware").RuntimeMiddleware
+    middleware: import("../types/middleware").RuntimeMiddleware,
   ) {
-
     this.middleware.register(
-      middleware
+      middleware,
     );
-
   }
 
 
