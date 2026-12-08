@@ -19,13 +19,16 @@ const MAX_TRACKED_AGENTS = 10_000;
 
 function readNonNegativeInt(name: string, fallback: number): number {
   const raw = process.env[name];
-  if (raw === undefined || raw.trim() === "") return fallback;
-  const value = Number(raw);
-  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
+  if (raw === undefined) return fallback;
+  const trimmed = raw.trim();
+  if (trimmed === "" || !/^\d+$/.test(trimmed)) return fallback;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) ? value : fallback;
 }
 
 class SlidingWindowLimiter {
   private readonly hits = new Map<string, number[]>();
+  private opsSinceSweep = 0;
 
   check(
     key: string,
@@ -37,35 +40,63 @@ class SlidingWindowLimiter {
       return { allowed: true, limit, windowMs, retryAfterMs: 0 };
     }
 
-    const cutoff = now - windowMs;
+    const currentNow = Number.isFinite(now) ? now : Date.now();
+    const cutoff = currentNow - windowMs;
     let stamps = this.hits.get(key);
-    if (!stamps) {
-      stamps = [];
+    if (stamps) {
+      while (stamps.length > 0 && (stamps[0] as number) <= cutoff) {
+        stamps.shift();
+      }
+    }
+
+    if (stamps && stamps.length >= limit) {
+      // Refresh LRU position for active rate-limited keys.
+      this.hits.delete(key);
       this.hits.set(key, stamps);
-    }
-
-    while (stamps.length > 0 && (stamps[0] as number) <= cutoff) {
-      stamps.shift();
-    }
-
-    if (stamps.length >= limit) {
-      const oldest = stamps[0] ?? now;
+      const oldest = stamps[0] ?? currentNow;
       return {
         allowed: false,
         limit,
         windowMs,
-        retryAfterMs: Math.max(0, oldest + windowMs - now),
+        retryAfterMs: Math.max(0, oldest + windowMs - currentNow),
       };
     }
 
-    stamps.push(now);
-    if (this.hits.size > MAX_TRACKED_AGENTS) this.sweep(cutoff);
+    if (!stamps) {
+      stamps = [];
+    } else {
+      this.hits.delete(key);
+    }
+
+    if (stamps.length === 0 || currentNow >= (stamps[stamps.length - 1] as number)) {
+      stamps.push(currentNow);
+    } else {
+      let idx = stamps.length;
+      while (idx > 0 && (stamps[idx - 1] as number) > currentNow) {
+        idx -= 1;
+      }
+      stamps.splice(idx, 0, currentNow);
+    }
+    this.hits.set(key, stamps);
+
+    this.opsSinceSweep += 1;
+    if (this.hits.size > MAX_TRACKED_AGENTS) {
+      if (this.opsSinceSweep >= MAX_TRACKED_AGENTS) {
+        this.sweep(cutoff);
+        this.opsSinceSweep = 0;
+      }
+      while (this.hits.size > MAX_TRACKED_AGENTS) {
+        const oldestKey = this.hits.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.hits.delete(oldestKey);
+      }
+    }
     return { allowed: true, limit, windowMs, retryAfterMs: 0 };
   }
 
   private sweep(cutoff: number): void {
     for (const [key, stamps] of this.hits) {
-      const last = stamps[stamps.length - 1] ?? 0;
+      const last = stamps[stamps.length - 1] ?? -Infinity;
       if (stamps.length === 0 || last <= cutoff) this.hits.delete(key);
     }
   }
