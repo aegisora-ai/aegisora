@@ -49,12 +49,12 @@ export class ContinuitySealRuntime {
   ): ContinuitySeal {
     const seal =
       this.engine.create(
-        input,
+        structuredClone(input),
       );
 
     this.seals.set(
       seal.sealId,
-      seal,
+      structuredClone(seal),
     );
 
     this.ledger.push({
@@ -68,83 +68,141 @@ export class ContinuitySealRuntime {
         new Date().toISOString(),
     });
 
-    return seal;
+    return structuredClone(seal);
+  }
+
+  private checkRegisteredSeal(
+    seal: ContinuitySeal,
+  ):
+    | { ok: true; stored: ContinuitySeal }
+    | { ok: false; failure: ContinuitySealVerification; sealId: string } {
+    if (
+      !seal ||
+      typeof seal !== "object" ||
+      typeof seal.sealId !== "string" ||
+      seal.sealId.trim().length === 0
+    ) {
+      return {
+        ok: false,
+        sealId: "",
+        failure: {
+          valid: false,
+          code: "INVALID_SEAL",
+          reason: "Continuity seal identity is missing or invalid.",
+          sealId: "",
+        },
+      };
+    }
+
+    const stored = this.seals.get(seal.sealId);
+    if (!stored) {
+      return {
+        ok: false,
+        sealId: seal.sealId,
+        failure: {
+          valid: false,
+          code: "INVALID_SEAL",
+          reason: "Continuity seal is not registered in this runtime.",
+          sealId: seal.sealId,
+        },
+      };
+    }
+
+    if (stored.sealHash !== seal.sealHash) {
+      return {
+        ok: false,
+        sealId: seal.sealId,
+        failure: {
+          valid: false,
+          code: "SEAL_TAMPERED",
+          reason: "Continuity seal hash does not match registered runtime seal.",
+          sealId: seal.sealId,
+        },
+      };
+    }
+
+    return { ok: true, stored };
   }
 
   verify(
     seal: ContinuitySeal,
     current: ContinuitySealInput,
   ): ContinuitySealVerification {
-    const verification =
-      this.engine.verify(
-        seal,
-        current,
-      );
+    const registration = this.checkRegisteredSeal(seal);
+    const verification: ContinuitySealVerification = registration.ok
+      ? this.engine.verify(seal, current)
+      : registration.failure;
+    const sealId = registration.ok ? seal.sealId : registration.sealId;
 
     this.ledger.push({
       type:
         "verified",
 
-      sealId:
-        seal.sealId,
+      sealId,
 
       timestamp:
         new Date().toISOString(),
 
-      verification,
+      verification:
+        structuredClone(verification),
     });
 
-    return verification;
+    return structuredClone(verification);
   }
 
   reconcileEffect(
     seal: ContinuitySeal,
     actual: ContinuitySealEffectInput,
   ): ContinuitySealVerification {
-    const reconciliation: ContinuitySealVerification = {
-      ...this.engine.reconcileEffect(
-        seal,
-        actual,
-      ),
-      sealId:
-        seal.sealId,
-    };
+    const registration = this.checkRegisteredSeal(seal);
+    const sealId = registration.ok ? seal.sealId : registration.sealId;
+    const reconciliation: ContinuitySealVerification = registration.ok
+      ? {
+          ...this.engine.reconcileEffect(
+            seal,
+            actual,
+          ),
+          sealId,
+        }
+      : registration.failure;
 
     this.ledger.push({
       type:
         "reconciled",
 
-      sealId:
-        seal.sealId,
+      sealId,
 
       timestamp:
         new Date().toISOString(),
 
-      reconciliation,
+      reconciliation:
+        structuredClone(reconciliation),
     });
 
-    return reconciliation;
+    return structuredClone(reconciliation);
   }
 
   get(
     sealId: string,
   ): ContinuitySeal | undefined {
-    return this.seals.get(
+    const stored = this.seals.get(
       sealId,
     );
+    return stored ? structuredClone(stored) : undefined;
   }
 
   list(): readonly ContinuitySeal[] {
     return Array.from(
       this.seals.values(),
+      (seal) => structuredClone(seal),
     );
   }
 
   getLedger():
     readonly ContinuitySealLedgerEntry[] {
-    return [
-      ...this.ledger,
-    ];
+    return this.ledger.map((entry) =>
+      structuredClone(entry),
+    );
   }
 
   clear(): void {
