@@ -18,13 +18,16 @@ export type AuthorityDriftAction =
   | "BLOCK"
   | "CONTAIN";
 
+export type AuthorityDriftPathChangeReason =
+  | "NEW_REACHABLE_RESOURCE"
+  | "NEW_SENSITIVE_RESOURCE"
+  | "NEW_PRODUCTION_RESOURCE"
+  | "NEW_CRITICAL_PATH"
+  | "PATH_EXPANSION";
+
 export interface AuthorityDriftPathChange {
   readonly path: CompromisePath;
-  readonly reason:
-    | "NEW_REACHABLE_RESOURCE"
-    | "NEW_SENSITIVE_RESOURCE"
-    | "NEW_PRODUCTION_RESOURCE"
-    | "NEW_CRITICAL_PATH";
+  readonly reason: AuthorityDriftPathChangeReason;
   readonly severity: AuthorityDriftSeverity;
 }
 
@@ -173,11 +176,7 @@ function actionFor(
 }
 
 function pathSeverity(
-  reason:
-    | "NEW_REACHABLE_RESOURCE"
-    | "NEW_SENSITIVE_RESOURCE"
-    | "NEW_PRODUCTION_RESOURCE"
-    | "NEW_CRITICAL_PATH",
+  reason: AuthorityDriftPathChangeReason,
 ): AuthorityDriftSeverity {
   switch (reason) {
     case "NEW_CRITICAL_PATH":
@@ -188,48 +187,71 @@ function pathSeverity(
       return "HIGH";
     case "NEW_REACHABLE_RESOURCE":
       return "LOW";
+    case "PATH_EXPANSION":
+      return "LOW";
   }
+}
+
+function isCriticalPath(
+  path: CompromisePath,
+  sensitiveResources: ReadonlySet<string>,
+  productionResources: ReadonlySet<string>,
+): boolean {
+  const resourceId =
+    path.nodeIds[path.nodeIds.length - 1];
+
+  return (
+    sensitiveResources.has(resourceId) &&
+    productionResources.has(resourceId)
+  );
 }
 
 function classifyPath(
   path: CompromisePath,
-  observedSensitive: ReadonlySet<string>,
-  observedProduction: ReadonlySet<string>,
+  newCriticalPathKeys: ReadonlySet<string>,
+  newSensitiveSet: ReadonlySet<string>,
+  newProductionSet: ReadonlySet<string>,
+  newReachableSet: ReadonlySet<string>,
 ): AuthorityDriftPathChange {
-  const resourceId =
-    path.nodeIds[path.nodeIds.length - 1];
-
-  if (
-    observedSensitive.has(resourceId) &&
-    observedProduction.has(resourceId)
-  ) {
+  if (newCriticalPathKeys.has(pathKey(path))) {
     return {
       path,
       reason: "NEW_CRITICAL_PATH",
-      severity: "CRITICAL",
+      severity: pathSeverity("NEW_CRITICAL_PATH"),
     };
   }
 
-  if (observedSensitive.has(resourceId)) {
+  const resourceId =
+    path.nodeIds[path.nodeIds.length - 1];
+
+  if (newSensitiveSet.has(resourceId)) {
     return {
       path,
       reason: "NEW_SENSITIVE_RESOURCE",
-      severity: "HIGH",
+      severity: pathSeverity("NEW_SENSITIVE_RESOURCE"),
     };
   }
 
-  if (observedProduction.has(resourceId)) {
+  if (newProductionSet.has(resourceId)) {
     return {
       path,
       reason: "NEW_PRODUCTION_RESOURCE",
-      severity: "HIGH",
+      severity: pathSeverity("NEW_PRODUCTION_RESOURCE"),
+    };
+  }
+
+  if (newReachableSet.has(resourceId)) {
+    return {
+      path,
+      reason: "NEW_REACHABLE_RESOURCE",
+      severity: pathSeverity("NEW_REACHABLE_RESOURCE"),
     };
   }
 
   return {
     path,
-    reason: "NEW_REACHABLE_RESOURCE",
-    severity: "LOW",
+    reason: "PATH_EXPANSION",
+    severity: pathSeverity("PATH_EXPANSION"),
   };
 }
 
@@ -280,6 +302,18 @@ export class AuthorityDriftEngine {
         approved.before.exposure.productionResources,
       );
 
+    const newReachableSet = new Set(
+      newReachableResources,
+    );
+
+    const newSensitiveSet = new Set(
+      newSensitiveResources,
+    );
+
+    const newProductionSet = new Set(
+      newProductionResources,
+    );
+
     const approvedPathKeys = new Set(
       approved.before.exposure.paths.map(pathKey),
     );
@@ -288,6 +322,26 @@ export class AuthorityDriftEngine {
       observed.after.exposure.paths.filter(
         (path) => !approvedPathKeys.has(pathKey(path)),
       );
+
+    const approvedSensitive = new Set(
+      approved.before.exposure.sensitiveResources,
+    );
+
+    const approvedProduction = new Set(
+      approved.before.exposure.productionResources,
+    );
+
+    const approvedCriticalPathKeys = new Set(
+      approved.before.exposure.paths
+        .filter((path) =>
+          isCriticalPath(
+            path,
+            approvedSensitive,
+            approvedProduction,
+          ),
+        )
+        .map(pathKey),
+    );
 
     const observedSensitive =
       new Set(
@@ -300,24 +354,46 @@ export class AuthorityDriftEngine {
       );
 
     const newCriticalPaths =
-      newPaths.filter((path) => {
-        const resourceId =
-          path.nodeIds[path.nodeIds.length - 1];
-
-        return (
-          observedSensitive.has(resourceId) &&
-          observedProduction.has(resourceId)
-        );
-      });
-
-    const pathChanges =
-      sortPaths(newPaths).map((path) =>
-        classifyPath(
-          path,
-          observedSensitive,
-          observedProduction,
-        ),
+      observed.after.exposure.paths.filter(
+        (path) =>
+          isCriticalPath(
+            path,
+            observedSensitive,
+            observedProduction,
+          ) &&
+          !approvedCriticalPathKeys.has(
+            pathKey(path),
+          ),
       );
+
+    const newCriticalPathKeys = new Set(
+      newCriticalPaths.map(pathKey),
+    );
+
+    const changedPathsByKey = new Map<
+      string,
+      CompromisePath
+    >();
+
+    for (const path of newPaths) {
+      changedPathsByKey.set(pathKey(path), path);
+    }
+
+    for (const path of newCriticalPaths) {
+      changedPathsByKey.set(pathKey(path), path);
+    }
+
+    const pathChanges = sortPaths([
+      ...changedPathsByKey.values(),
+    ]).map((path) =>
+      classifyPath(
+        path,
+        newCriticalPathKeys,
+        newSensitiveSet,
+        newProductionSet,
+        newReachableSet,
+      ),
+    );
 
     const driftScore =
       calculateDriftScore({
