@@ -246,3 +246,42 @@ test("FileApprovalStore requires a file path", () => {
     /file path is required/i,
   );
 });
+
+test("FileApprovalStore rejects approvalId mutation and invalid patches without corrupting disk", () => {
+  withTempDir((dir) => {
+    const filePath = join(dir, "approvals.jsonl");
+    const store = new FileApprovalStore(filePath);
+
+    assert.throws(
+      () =>
+        store.create(
+          approval({
+            status: "bogus" as ApprovalRecord["status"],
+          }),
+        ),
+      /invalid status/i,
+    );
+
+    store.create(approval());
+
+    assert.throws(
+      () =>
+        store.update("approval-1", {
+          approvalId: "approval-2",
+        }),
+      /Approval ID cannot be changed/i,
+    );
+
+    assert.throws(
+      () =>
+        store.update("approval-1", {
+          agentId: undefined,
+        }),
+      /invalid agentId/i,
+    );
+
+    const reloaded = new FileApprovalStore(filePath);
+    assert.equal(reloaded.getById("approval-1")?.agentId, "agent-1");
+    assert.equal(lineCount(filePath), 1);
+  });
+});
