@@ -4,6 +4,7 @@
 
 - Risky tool calls are stopped by the enforcement gate until a human decides.
 - An approval is bound to a hash of the full request. Changing the request invalidates the approval.
+- The binding hash is versioned (`ahs1:`). It hashes every own data property of the request, including non-enumerable fields. Accessor properties and symbol keys fail closed instead of being hashed, and `Set`/`Map` ordering is locale-independent.
 - The approval controller (`client.approvals`) can only list, get, approve and reject. It cannot create, consume or expire approvals. Returned records are copies.
 - The agent identity cannot approve its own request (separation of duties).
 - With an approver verifier configured, the approver identity is taken from a signed, expiring credential, not from a field the caller types.
