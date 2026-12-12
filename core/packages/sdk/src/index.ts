@@ -45,6 +45,18 @@ export type {
   GmailRestClientOptions,
 } from "./integrations/gmail-rest";
 
+export {
+  googleCalendarConnector,
+  GOOGLE_CALENDAR_TOOL_NAMES,
+} from "./integrations/google-calendar";
+export type {
+  GoogleCalendarClient,
+  GoogleCalendarConnectorOptions,
+  GoogleCalendarCreateRequest,
+  GoogleCalendarEvent,
+  GoogleCalendarEventSummary,
+} from "./integrations/google-calendar";
+
 export type {
   RuntimeApprovalController,
   RuntimeApprovalView,
