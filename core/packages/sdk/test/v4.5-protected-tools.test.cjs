@@ -535,3 +535,73 @@ test("v4.5: mixed-case tool names and agent IDs execute through PermissionEngine
   const result = await lookup.execute({ customerId: "cust-99" });
   assert.deepEqual(result, { customer: { customerId: "cust-99" } });
 });
+
+test("v4.5: preflight is snapshotted at registration, rejects accessors, and records BLOCK evidence without consuming maxExecutions", async () => {
+  const agentId = "v45-preflight-snapshot-agent";
+  const client = createClient(agentId);
+  const runtime = client.runtimeInstance();
+
+  const getterTool = {
+    name: "crm.lookup",
+    description: "Lookup tool with accessor preflight.",
+    async execute() { return "ok"; },
+  };
+  let getterCalled = 0;
+  Object.defineProperty(getterTool, "preflight", {
+    configurable: true,
+    enumerable: true,
+    get() {
+      getterCalled += 1;
+      return () => {};
+    },
+  });
+  assert.throws(
+    () => client.protectTools({
+      agentId,
+      contract: contract(agentId),
+      tools: [getterTool],
+    }),
+    /own function property/i,
+  );
+  assert.equal(getterCalled, 0);
+
+  let executions = 0;
+  const mutableTool = {
+    name: "crm.lookup",
+    description: "Lookup with preflight.",
+    preflight(input) {
+      if (!input || typeof input.customerId !== "string" || !input.customerId.trim()) {
+        throw new Error("customerId is required");
+      }
+    },
+    async execute(input) {
+      executions += 1;
+      return { customerId: input.customerId };
+    },
+  };
+
+  const [lookup] = client.protectTools({
+    agentId,
+    contract: contract(agentId, { maxExecutions: 1 }),
+    tools: [mutableTool],
+  });
+
+  // Post-registration mutation of preflight must not affect registered enforcement.
+  mutableTool.preflight = () => {};
+
+  await assert.rejects(() => lookup.execute({ customerId: "" }), /customerId is required/);
+  await assert.rejects(
+    () => runtime.executeRegisteredTool(agentId, "crm.lookup", { customerId: "  " }),
+    /customerId is required/,
+  );
+  assert.equal(executions, 0);
+
+  const evidence = runtime.getEvidenceByAgent(agentId);
+  assert.equal(evidence.length, 2);
+  assert.ok(evidence.every((r) => r.finalDecision === "BLOCK" && r.enforcementStatus === "prevented"));
+
+  assert.deepEqual(await lookup.execute({ customerId: "cust-1" }), { customerId: "cust-1" });
+  assert.equal(executions, 1);
+
+  await assert.rejects(() => lookup.execute({ customerId: "cust-2" }), /execution limit reached/i);
+});

@@ -132,7 +132,6 @@ export function protectTools(
    */
   const names = new Set<string>();
 
-  const preflights = new Map<string, (input: unknown) => unknown>();
   const registeredTools = options.tools.map((tool) => {
 
     if (!tool || typeof tool !== "object") {
@@ -203,6 +202,7 @@ export function protectTools(
     }
 
     const preflightDescriptor = Object.getOwnPropertyDescriptor(tool, "preflight");
+    let preflightHandler: ((input: unknown) => Promise<void>) | undefined;
     if (preflightDescriptor !== undefined) {
       if (
         !Object.prototype.hasOwnProperty.call(preflightDescriptor, "value") ||
@@ -210,10 +210,13 @@ export function protectTools(
       ) {
         throw new Error(`Tool preflight must be an own function property: ${name}`);
       }
-      preflights.set(
-        name,
-        Function.prototype.bind.call(preflightDescriptor.value, tool) as (input: unknown) => unknown,
-      );
+      const boundPreflight = Function.prototype.bind.call(
+        preflightDescriptor.value,
+        tool,
+      ) as (input: unknown) => unknown;
+      preflightHandler = async (input: unknown): Promise<void> => {
+        await boundPreflight(input);
+      };
     }
 
     const handler = Function.prototype.bind.call(
@@ -233,6 +236,10 @@ export function protectTools(
         context: ToolContext,
       ): Promise<unknown> =>
         handler(input, context),
+
+      ...(preflightHandler !== undefined
+        ? { preflight: preflightHandler }
+        : {}),
     });
   });
 
@@ -279,10 +286,6 @@ export function protectTools(
             }
             metadata = { approvalId };
           }
-        }
-        const preflight = preflights.get(name);
-        if (preflight !== undefined) {
-          await preflight(input);
         }
         return runtime.executeRegisteredTool(agentId, name, input, metadata);
       },
