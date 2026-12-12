@@ -24,11 +24,26 @@ export async function authorizeWorkspacePermission(
   },
 ): Promise<AuthorizationResult> {
 
-  if (!input.principal) {
+  if (
+    !input.principal ||
+    typeof input.principal.userId !== "string" ||
+    !input.principal.userId.trim()
+  ) {
     return {
       authorized: false,
       code: "UNAUTHENTICATED",
       reason: "Authentication is required.",
+    };
+  }
+
+  if (
+    typeof input.workspaceId !== "string" ||
+    !input.workspaceId.trim()
+  ) {
+    return {
+      authorized: false,
+      code: "NO_MEMBERSHIP",
+      reason: "Principal has no membership in the requested workspace.",
     };
   }
 
@@ -37,7 +52,11 @@ export async function authorizeWorkspacePermission(
     input.workspaceId,
   );
 
-  if (!membership) {
+  if (
+    !membership ||
+    membership.workspaceId !== input.workspaceId ||
+    membership.userId !== input.principal.userId
+  ) {
     return {
       authorized: false,
       code: "NO_MEMBERSHIP",
