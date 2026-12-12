@@ -44,7 +44,7 @@ function assertRiskScore(
 }
 
 function nowIso(): string {
-  return new Date().toISOString();
+  return new Date(Date.now()).toISOString();
 }
 
 function workspaceAllowed(
@@ -181,6 +181,8 @@ export class EnterpriseApprovalRegistry {
         );
 
     if (existingRuntime) {
+      this.expireIfNeeded(existingRuntime);
+
       throw new EnterpriseApprovalInvalidStateError(
         existingRuntime.approvalId,
         existingRuntime.status,
@@ -276,9 +278,13 @@ export class EnterpriseApprovalRegistry {
         approvalId,
       );
 
-    return record
-      ? snapshot(record)
-      : undefined;
+    if (!record) {
+      return undefined;
+    }
+
+    this.expireIfNeeded(record);
+
+    return snapshot(record);
   }
 
   getForWorkspace(
@@ -300,6 +306,8 @@ export class EnterpriseApprovalRegistry {
       workspaceId,
     );
 
+    this.expireIfNeeded(record);
+
     return snapshot(record);
   }
 
@@ -314,7 +322,10 @@ export class EnterpriseApprovalRegistry {
           record.workspaceId ===
           workspaceId,
       )
-      .map(snapshot);
+      .map((record) => {
+        this.expireIfNeeded(record);
+        return snapshot(record);
+      });
   }
 
   approve(
@@ -544,14 +555,19 @@ export class EnterpriseApprovalRegistry {
   ): void {
 
     if (
-      record.status !== "pending"
+      record.status !== "pending" &&
+      (record.status !== "approved" ||
+        record.consumedAt !== undefined)
     ) {
       return;
     }
 
+    const expiresAtMs =
+      Date.parse(record.expiresAt);
+
     if (
-      new Date(record.expiresAt).getTime()
-      <= Date.now()
+      Number.isNaN(expiresAtMs) ||
+      expiresAtMs <= Date.now()
     ) {
 
       record.status =
@@ -562,6 +578,9 @@ export class EnterpriseApprovalRegistry {
 
       record.resolvedAt =
         timestamp;
+
+      record.resolvedBy =
+        "system:ttl";
 
       record.resolutionReason =
         "Approval expired.";
