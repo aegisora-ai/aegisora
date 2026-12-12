@@ -17,6 +17,9 @@ importers:
       '@types/node':
         specifier: ^20.19.43
         version: 20.19.43
+      tsx:
+        specifier: ^4.23.10
+        version: 4.23.10
       typescript:
         specifier: ^5
         version: 5.9.3

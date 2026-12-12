@@ -7,13 +7,15 @@
     "types":  "./dist/index.d.ts",
     "scripts":  {
                     "build":  "tsc",
-                    "typecheck":  "tsc --noEmit"
+                    "typecheck":  "tsc --noEmit",
+                    "test":  "node scripts/run-tests.mjs"
                 },
     "dependencies":  {
                          "@aegisora/core":  "workspace:*"
                      },
     "devDependencies":  {
                             "@types/node":  "^20.19.43",
+                            "tsx":  "^4.23.10",
                             "typescript":  "^5"
                         },
     "exports":  {
