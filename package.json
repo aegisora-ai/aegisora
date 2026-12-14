@@ -9,6 +9,7 @@
                     "build":  "pnpm --filter \"@aegisora/*\" build",
                     "typecheck":  "pnpm --filter \"@aegisora/*\" typecheck",
                     "test":  "pnpm --filter \"@aegisora/*\" test",
+                    "bench:gate":  "node core/packages/sdk/benchmark-gate.cjs",
                     "verify":  "pnpm build \u0026\u0026 pnpm typecheck \u0026\u0026 pnpm test",
                     "test:live":  "pnpm --filter \"@aegisora/runtime\" test:live"
                 }
