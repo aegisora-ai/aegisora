@@ -1,3 +1,4 @@
+import { bindBudget, reserveBudget } from "../usage/agent-budget";
 import { randomUUID } from "node:crypto";
 import { checkAgentRateLimit } from "./rate-limiter";
 import { EnterpriseEvidenceRuntimeBridge } from "./enterprise-evidence-bridge";
@@ -1592,6 +1593,26 @@ private authorityExecutionWorkspaceResolver?: (
       );
     }
 
+    // Reserve synchronously before consuming a one-time approval or awaiting audit.
+    const reservation = reserveBudget(this.context, request);
+    if (typeof reservation === "string") {
+      return this.complete(
+        request,
+        metadata,
+        {
+          decision: "BLOCK",
+          reason: reservation,
+          riskScore,
+          threats,
+          permission: permission.action,
+          policy: "block",
+          security: "allow",
+        },
+        "prevented",
+        "not_attempted",
+      );
+    }
+
     if (approvalResume) {
       try {
         if (
@@ -1665,6 +1686,7 @@ private authorityExecutionWorkspaceResolver?: (
         metadata.approvalId =
           approvalResume.approvalId;
       } catch (error) {
+        reservation?.release();
         return this.complete(
           request,
           metadata,
@@ -1686,7 +1708,7 @@ private authorityExecutionWorkspaceResolver?: (
       }
     }
 
-    return this.complete(
+    const result = await this.complete(
       request,
       metadata,
       {
@@ -1702,6 +1724,8 @@ private authorityExecutionWorkspaceResolver?: (
       "not_executed",
       "not_attempted",
     );
+    bindBudget(result, reservation);
+    return result;
   }
 
   /**

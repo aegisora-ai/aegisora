@@ -605,3 +605,26 @@ test("v4.5: preflight is snapshotted at registration, rejects accessors, and rec
 
   await assert.rejects(() => lookup.execute({ customerId: "cust-2" }), /execution limit reached/i);
 });
+
+test("agent tool budget spans SDK wrappers and direct runtime calls", async () => {
+  const agentId = "budget-agent";
+  const client = new AegisoraClient({ agentBudgets: { [agentId]: { maxToolCalls: 1 } } });
+  client.agent({ name: agentId });
+  let calls = 0;
+  const [lookup] = client.protectTools({
+    agentId,
+    contract: contract(agentId),
+    tools: [{
+      name: "crm.lookup",
+      description: "Look up a customer.",
+      async execute() { calls++; return "ok"; },
+    }],
+  });
+
+  assert.equal(await lookup.execute({ customerId: "42" }), "ok");
+  await assert.rejects(
+    client.runtimeInstance().executeRegisteredTool(agentId, "crm.lookup", { customerId: "43" }),
+    /ENFORCEMENT:BLOCK.*tool-call budget/,
+  );
+  assert.equal(calls, 1);
+});

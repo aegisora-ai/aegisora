@@ -1,3 +1,4 @@
+import { settleBudget } from "../usage/agent-budget";
 import type {
   EnterpriseApprovalRuntimeConfig,
 } from "../enforcement/types";
@@ -188,6 +189,7 @@ export class ProviderExecutionGateway {
       );
     }
 
+    const agentId = input.agentId;
     const rawRequest = input.request;
     if (!rawRequest || typeof rawRequest !== "object") {
       throw new Error(
@@ -283,7 +285,7 @@ export class ProviderExecutionGateway {
     });
     const enforcement =
       await this.enforcement.enforce({
-        agentId: input.agentId,
+        agentId,
 
         resourceType:
           "provider",
@@ -408,8 +410,7 @@ export class ProviderExecutionGateway {
         requestId:
           enforcement.executionId,
 
-        agentId:
-          input.agentId,
+        agentId,
 
         action:
           "provider.generate",
@@ -466,8 +467,7 @@ export class ProviderExecutionGateway {
       prompt:
         snapshottedPrompt,
 
-      agentId:
-        input.agentId,
+      agentId,
 
       action:
         "provider.generate",
@@ -546,8 +546,7 @@ export class ProviderExecutionGateway {
         this.enforcement
           .verifyContinuitySealForExecution(
             {
-              agentId:
-                input.agentId,
+              agentId,
 
               resourceType:
                 "provider",
@@ -586,6 +585,7 @@ export class ProviderExecutionGateway {
           providerRequest,
           providerContext
         );
+      settleBudget(enforcement, response);
 
       if (enforcement.continuitySeal) {
 
@@ -609,8 +609,7 @@ export class ProviderExecutionGateway {
                 workspaceId:
                   resolvedWorkspace,
 
-                agentId:
-                  input.agentId,
+                agentId,
 
                 executionId:
                   enforcement.executionId,
@@ -652,8 +651,7 @@ export class ProviderExecutionGateway {
           evidenceId:
             enforcement.evidenceId,
 
-          agentId:
-            input.agentId,
+          agentId,
 
           // Canonical identities come from the gateway.
           // ProviderResponse.provider/model are never trusted.
