@@ -7,13 +7,15 @@
     "types": "./dist/index.d.ts",
     "scripts": {
         "build": "tsc",
-        "typecheck": "tsc --noEmit"
+        "typecheck": "tsc --noEmit",
+        "test": "npx tsx test/analyzer-object-input.test.ts && npx tsx test/prompt-injection-labelled.test.ts"
     },
     "dependencies": {
         "@aegisora/core": "workspace:*"
     },
     "devDependencies": {
         "@types/node": "20.19.43",
+        "tsx": "^4.23.16",
         "typescript": "^5"
     },
     "exports": {
