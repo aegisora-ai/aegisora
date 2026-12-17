@@ -80,6 +80,12 @@ function assertCorrelation(
     );
   }
 
+  if (!event.agentId?.trim()) {
+    throw new Error(
+      "[ENFORCEMENT:BLOCK] Governance event requires agentId.",
+    );
+  }
+
   if (
     event.riskScore !== undefined &&
     (

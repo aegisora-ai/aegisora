@@ -62,9 +62,21 @@ export class ControlPlaneRuntimeDecisionAdapter
       };
     }
 
+    if (
+      result.decision === "ALLOW"
+    ) {
+
+      return {
+        allowed: true as const,
+        decision: "ALLOW" as const,
+      };
+    }
+
     return {
-      allowed: true as const,
-      decision: "ALLOW" as const,
+      allowed: false as const,
+      decision: "BLOCK" as const,
+      reason:
+        "Enterprise control plane denied execution.",
     };
   }
 }
