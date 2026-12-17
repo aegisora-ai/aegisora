@@ -1,0 +1,23 @@
+{
+  "name": "@aegisora/example-opentelemetry-tracing",
+  "version": "4.5.1",
+  "private": true,
+  "description": "Runnable example that records Aegisora runtime decisions as OpenTelemetry spans.",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "tsx index.ts",
+    "test": "tsx index.ts"
+  },
+  "dependencies": {
+    "@aegisora/sdk": "workspace:*",
+    "@opentelemetry/api": "1.9.1",
+    "@opentelemetry/sdk-trace-base": "2.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "tsx": "^4",
+    "typescript": "^5"
+  }
+}
