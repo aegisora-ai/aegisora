@@ -60,24 +60,87 @@ export type ExternalToolAdapter =
     ): Promise<ExternalToolExecutionResult>;
   }>;
 
+const VALID_EXTERNAL_TOOL_TRANSPORTS =
+  new Set<ExternalToolTransport>([
+    "mcp",
+    "http",
+    "webhook",
+    "plugin",
+    "custom",
+  ]);
+
+export function isExternalToolTransport(
+  value: unknown,
+): value is ExternalToolTransport {
+  return (
+    typeof value === "string" &&
+    VALID_EXTERNAL_TOOL_TRANSPORTS.has(
+      value as ExternalToolTransport,
+    )
+  );
+}
+
+function isPlainRecord(
+  value: unknown,
+): value is Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value)
+  );
+}
+
 export function assertExternalToolDescriptor(
   tool: ExternalToolDescriptor,
 ): void {
-  if (!tool.id.trim()) {
+  if (!isPlainRecord(tool)) {
+    throw new Error(
+      "External tool descriptor must be an object.",
+    );
+  }
+
+  if (typeof tool.id !== "string" || !tool.id.trim()) {
     throw new Error(
       "External tool descriptor requires id.",
     );
   }
 
-  if (!tool.name.trim()) {
+  if (typeof tool.name !== "string" || !tool.name.trim()) {
     throw new Error(
       "External tool descriptor requires name.",
     );
   }
 
-  if (!tool.workspaceId.trim()) {
+  if (
+    typeof tool.workspaceId !== "string" ||
+    !tool.workspaceId.trim()
+  ) {
     throw new Error(
       "External tool descriptor requires workspaceId.",
+    );
+  }
+
+  if (!isExternalToolTransport(tool.transport)) {
+    throw new Error(
+      `Invalid external tool transport: ${String(tool.transport)}`,
+    );
+  }
+
+  if (
+    tool.endpoint !== undefined &&
+    (typeof tool.endpoint !== "string" || !tool.endpoint.trim())
+  ) {
+    throw new Error(
+      "External tool descriptor endpoint must be a non-empty string when provided.",
+    );
+  }
+
+  if (
+    tool.metadata !== undefined &&
+    !isPlainRecord(tool.metadata)
+  ) {
+    throw new Error(
+      "External tool descriptor metadata must be a plain object when provided.",
     );
   }
 }
@@ -85,6 +148,12 @@ export function assertExternalToolDescriptor(
 export function assertExternalToolRequest(
   request: ExternalToolRequest,
 ): void {
+  if (!isPlainRecord(request)) {
+    throw new Error(
+      "External tool request must be an object.",
+    );
+  }
+
   const required = [
     ["workspaceId", request.workspaceId],
     ["agentId", request.agentId],
@@ -98,11 +167,23 @@ export function assertExternalToolRequest(
   ] as const;
 
   for (const [name, value] of required) {
-    if (!value.trim()) {
+    if (typeof value !== "string" || !value.trim()) {
       throw new Error(
         `External tool request requires ${name}.`,
       );
     }
+  }
+
+  if (request.action !== "tool.execute") {
+    throw new Error(
+      `Invalid external tool request action: ${String(request.action)}`,
+    );
+  }
+
+  if (!isExternalToolTransport(request.transport)) {
+    throw new Error(
+      `Invalid external tool request transport: ${String(request.transport)}`,
+    );
   }
 
   if (
@@ -112,6 +193,37 @@ export function assertExternalToolRequest(
   ) {
     throw new Error(
       "External tool riskScore must be between 0 and 100.",
+    );
+  }
+
+  if (
+    request.metadata !== undefined &&
+    !isPlainRecord(request.metadata)
+  ) {
+    throw new Error(
+      "External tool request metadata must be a plain object when provided.",
+    );
+  }
+}
+
+export function assertExternalToolAdapter(
+  adapter: ExternalToolAdapter,
+): void {
+  if (!isPlainRecord(adapter)) {
+    throw new Error(
+      "[ENFORCEMENT:BLOCK] External tool adapter must be an object.",
+    );
+  }
+
+  if (!isExternalToolTransport(adapter.transport)) {
+    throw new Error(
+      `[ENFORCEMENT:BLOCK] Invalid external adapter transport: ${String(adapter.transport)}`,
+    );
+  }
+
+  if (typeof adapter.execute !== "function") {
+    throw new Error(
+      "[ENFORCEMENT:BLOCK] External tool adapter requires an execute() function.",
     );
   }
 }

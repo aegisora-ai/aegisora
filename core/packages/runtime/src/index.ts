@@ -1,4 +1,4 @@
-﻿export {
+export {
 Agent,
 AgentRuntime,
 AgentManager
@@ -9,7 +9,8 @@ export type {
 AgentConfig,
 AgentState,
 AgentExecutionRequest,
-AgentExecutionResponse
+AgentExecutionResponse,
+AgentRuntimeOptions
 } from "./agent";
 
 
@@ -258,3 +259,34 @@ export * from "./usage/enterprise-usage-pipeline-writer";
 
 export * from "./context";
 
+export type {
+  RuntimeApprovalController,
+  RuntimeApprovalView,
+  RuntimeApprovalPreview,
+} from "./approval/approval-controller";
+
+export {
+  ApprovalEngine,
+  FileApprovalStore,
+  MemoryApprovalStore,
+  PreviewingApprovalEngine,
+} from "./approval";
+
+export type {
+  ApprovalConsumeInput,
+  ApprovalCreateInput,
+  ApprovalDecisionInput,
+  ApprovalRecord,
+  ApprovalRequestBinding,
+  ApprovalStatus,
+  ApprovalStore,
+} from "./approval";
+
+export { createApprovalController } from "./approval/approval-controller";
+export { createHmacApproverVerifier } from "./approval/approver-auth";
+export type {
+  ApproverVerifier,
+  VerifiedApprover,
+  HmacApproverVerifier,
+  HmacApproverVerifierOptions,
+} from "./approval/approver-auth";

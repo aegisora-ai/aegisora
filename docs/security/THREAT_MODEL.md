@@ -55,6 +55,8 @@ External providers, tools, APIs, databases, filesystems, MCP servers, framework 
 
 ## 4. Threat Categories
 
+For worked scenarios with expected runtime decisions, see [THREAT_COOKBOOK.md](THREAT_COOKBOOK.md).
+
 ### T-01 Prompt Injection
 
 Controls: context analysis, policy evaluation, tool authorization, execution enforcement.

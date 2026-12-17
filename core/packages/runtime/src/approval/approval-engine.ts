@@ -565,11 +565,36 @@ export class ApprovalEngine {
         ),
       );
 
-    return createHash(
+    return `ahs1:${createHash(
       "sha256",
     )
       .update(canonical)
-      .digest("hex");
+      .digest("hex")}`;
+  }
+
+  /**
+   * Code-unit comparison of canonicalized values.
+   *
+   * localeCompare is deliberately not used: it depends on the runtime
+   * locale, so the same binding could hash differently in different
+   * environments.
+   */
+  private compareCanonical(
+    a: unknown,
+    b: unknown,
+  ): number {
+    const aJson =
+      JSON.stringify(a);
+    const bJson =
+      JSON.stringify(b);
+
+    if (aJson === bJson) {
+      return 0;
+    }
+
+    return aJson < bJson
+      ? -1
+      : 1;
   }
 
   private canonicalize(
@@ -631,6 +656,58 @@ export class ApprovalEngine {
       ];
     }
 
+    if (value instanceof Date) {
+      return [
+        "date",
+        Number.isNaN(value.getTime())
+          ? "Invalid Date"
+          : value.toISOString(),
+      ];
+    }
+
+    if (value instanceof RegExp) {
+      return ["regexp", value.source, value.flags];
+    }
+
+    if (value instanceof Set) {
+      return [
+        "set",
+        [...value]
+          .map((item) => this.canonicalize(item))
+          .sort((a, b) =>
+            this.compareCanonical(a, b),
+          ),
+      ];
+    }
+
+    if (value instanceof Map) {
+      return [
+        "map",
+        [...value.entries()]
+          .map(([k, v]) => [
+            this.canonicalize(k),
+            this.canonicalize(v),
+          ])
+          .sort((a, b) =>
+            this.compareCanonical(a[0], b[0]),
+          ),
+      ];
+    }
+
+    if (ArrayBuffer.isView(value)) {
+      return [
+        "typedarray",
+        value.constructor.name,
+        [
+          ...new Uint8Array(
+            value.buffer,
+            value.byteOffset,
+            value.byteLength,
+          ),
+        ],
+      ];
+    }
+
     if (typeof value === "object") {
       const object =
         value as Record<
@@ -638,18 +715,70 @@ export class ApprovalEngine {
           unknown
         >;
 
+      /*
+       * Read every own property through its descriptor.
+       *
+       * Object.keys() only sees enumerable string-keyed properties, so a
+       * request could hide authority-relevant data in a non-enumerable
+       * field, and accessors would be hashed by invoking user-controlled
+       * getters. Both fail closed here instead.
+       */
+      const entries: Array<
+        [string, unknown]
+      > = [];
+
+      for (const key of Reflect.ownKeys(
+        object,
+      )) {
+        if (typeof key === "symbol") {
+          throw new Error(
+            "Approval request contains symbol-keyed properties.",
+          );
+        }
+
+        const descriptor =
+          Object.getOwnPropertyDescriptor(
+            object,
+            key,
+          );
+
+        if (!descriptor) {
+          throw new Error(
+            `Approval request property disappeared during canonicalization: ${key}`,
+          );
+        }
+
+        if (
+          !Object.prototype.hasOwnProperty.call(
+            descriptor,
+            "value",
+          )
+        ) {
+          throw new Error(
+            `Approval request property is an accessor and cannot be canonicalized: ${key}`,
+          );
+        }
+
+        entries.push([
+          key,
+          this.canonicalize(
+            descriptor.value,
+          ),
+        ]);
+      }
+
+      entries.sort(
+        (a, b) =>
+          a[0] < b[0]
+            ? -1
+            : a[0] > b[0]
+              ? 1
+              : 0,
+      );
+
       return [
         "object",
-        Object.keys(object)
-          .sort()
-          .map(
-            (key) => [
-              key,
-              this.canonicalize(
-                object[key],
-              ),
-            ],
-          ),
+        entries,
       ];
     }
 

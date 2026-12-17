@@ -71,12 +71,9 @@ decision.reason
 
 
 
-const runtimeGoal =
-crypto.randomUUID();
-
 const plan =
 this.planner.createFromGoal(
-runtimeGoal
+goal
 );
 
 

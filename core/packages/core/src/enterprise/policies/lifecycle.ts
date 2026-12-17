@@ -34,14 +34,48 @@ export interface PolicyLifecycleRecord {
   readonly publishedBy?: string;
 }
 
+interface InternalPolicyLifecycleRecord {
+  readonly record: PolicyLifecycleRecord;
+  readonly observedCurrentVersionId?: PolicyVersionId;
+}
+
 function timestamp(): string {
   return new Date().toISOString();
+}
+
+function requireActor(
+  value: string,
+  field: string,
+): string {
+  if (typeof value !== "string") {
+    throw new Error(
+      `${field} must be a non-empty string`,
+    );
+  }
+
+  const normalized = value.trim();
+
+  if (!normalized) {
+    throw new Error(
+      `${field} must be a non-empty string`,
+    );
+  }
+
+  return normalized;
+}
+
+function snapshot(
+  record: PolicyLifecycleRecord,
+): PolicyLifecycleRecord {
+  return {
+    ...record,
+  };
 }
 
 export class PolicyLifecycleEngine {
 
   private readonly records =
-    new Map<string, PolicyLifecycleRecord>();
+    new Map<string, InternalPolicyLifecycleRecord>();
 
   constructor(
     private readonly registry: PolicyRegistry,
@@ -72,9 +106,19 @@ export class PolicyLifecycleEngine {
 
     if (existing) {
 
+      const currentVersionChanged =
+        policy.currentVersionId !==
+        existing.observedCurrentVersionId;
+
+      const publishedVersionDrifted =
+        existing.record.state === "published" &&
+        policy.currentVersionId !==
+          existing.record.versionId;
+
       if (
         policy.currentVersionId &&
-        policy.currentVersionId !== existing.versionId
+        (currentVersionChanged ||
+          publishedVersionDrifted)
       ) {
         const refreshed: PolicyLifecycleRecord = {
           workspaceId,
@@ -85,13 +129,17 @@ export class PolicyLifecycleEngine {
 
         this.records.set(
           key,
-          refreshed,
+          {
+            record: refreshed,
+            observedCurrentVersionId:
+              policy.currentVersionId,
+          },
         );
 
-        return refreshed;
+        return snapshot(refreshed);
       }
 
-      return existing;
+      return snapshot(existing.record);
     }
 
     if (!policy.currentVersionId) {
@@ -112,10 +160,14 @@ export class PolicyLifecycleEngine {
 
     this.records.set(
       key,
-      initial,
+      {
+        record: initial,
+        observedCurrentVersionId:
+          policy.currentVersionId,
+      },
     );
 
-    return initial;
+    return snapshot(initial);
   }
 
   submitForReview(
@@ -124,6 +176,12 @@ export class PolicyLifecycleEngine {
     submittedBy: string,
     versionId?: PolicyVersionId,
   ): PolicyLifecycleRecord {
+
+    const normalizedSubmittedBy =
+      requireActor(
+        submittedBy,
+        "submittedBy",
+      );
 
     const current =
       this.getState(
@@ -184,15 +242,19 @@ export class PolicyLifecycleEngine {
       state: "in_review",
       versionId: selectedVersionId,
       submittedAt,
-      submittedBy,
+      submittedBy: normalizedSubmittedBy,
     };
 
     this.records.set(
       `${workspaceId}:${policyId}`,
-      next,
+      {
+        record: next,
+        observedCurrentVersionId:
+          policy.currentVersionId,
+      },
     );
 
-    return next;
+    return snapshot(next);
   }
 
   approve(
@@ -200,6 +262,12 @@ export class PolicyLifecycleEngine {
     policyId: PolicyId,
     approvedBy: string,
   ): PolicyLifecycleRecord {
+
+    const normalizedApprovedBy =
+      requireActor(
+        approvedBy,
+        "approvedBy",
+      );
 
     const current =
       this.getState(
@@ -212,6 +280,18 @@ export class PolicyLifecycleEngine {
     ) {
       throw new Error(
         `Policy must be in_review before approval; current state is ${current.state}.`,
+      );
+    }
+
+    const policy =
+      this.registry.getPolicy(
+        workspaceId,
+        policyId,
+      );
+
+    if (!policy) {
+      throw new Error(
+        `Policy not found: ${policyId}`,
       );
     }
 
@@ -244,15 +324,19 @@ export class PolicyLifecycleEngine {
       ...current,
       state: "approved",
       approvedAt,
-      approvedBy,
+      approvedBy: normalizedApprovedBy,
     };
 
     this.records.set(
       `${workspaceId}:${policyId}`,
-      next,
+      {
+        record: next,
+        observedCurrentVersionId:
+          policy.currentVersionId,
+      },
     );
 
-    return next;
+    return snapshot(next);
   }
 
   publish(
@@ -260,6 +344,12 @@ export class PolicyLifecycleEngine {
     policyId: PolicyId,
     publishedBy: string,
   ): PolicyLifecycleRecord {
+
+    const normalizedPublishedBy =
+      requireActor(
+        publishedBy,
+        "publishedBy",
+      );
 
     const current =
       this.getState(
@@ -300,8 +390,20 @@ export class PolicyLifecycleEngine {
     this.registry.publishVersion(
       workspaceId,
       current.versionId,
-      publishedBy,
+      normalizedPublishedBy,
     );
+
+    const updatedPolicy =
+      this.registry.getPolicy(
+        workspaceId,
+        policyId,
+      );
+
+    if (!updatedPolicy) {
+      throw new Error(
+        `Policy not found: ${policyId}`,
+      );
+    }
 
     const publishedAt =
       timestamp();
@@ -310,15 +412,19 @@ export class PolicyLifecycleEngine {
       ...current,
       state: "published",
       publishedAt,
-      publishedBy,
+      publishedBy: normalizedPublishedBy,
     };
 
     this.records.set(
       `${workspaceId}:${policyId}`,
-      next,
+      {
+        record: next,
+        observedCurrentVersionId:
+          updatedPolicy.currentVersionId,
+      },
     );
 
-    return next;
+    return snapshot(next);
   }
 
   rollback(
@@ -327,6 +433,12 @@ export class PolicyLifecycleEngine {
     targetVersionId: PolicyVersionId,
     publishedBy: string,
   ): PolicyLifecycleRecord {
+
+    const normalizedPublishedBy =
+      requireActor(
+        publishedBy,
+        "publishedBy",
+      );
 
     const current =
       this.getState(
@@ -369,8 +481,20 @@ export class PolicyLifecycleEngine {
         workspaceId,
         policyId,
         targetVersionId,
-        publishedBy,
+        normalizedPublishedBy,
       );
+
+    const updatedPolicy =
+      this.registry.getPolicy(
+        workspaceId,
+        policyId,
+      );
+
+    if (!updatedPolicy) {
+      throw new Error(
+        `Policy not found: ${policyId}`,
+      );
+    }
 
     const publishedAt =
       timestamp();
@@ -380,15 +504,19 @@ export class PolicyLifecycleEngine {
       state: "published",
       versionId: rolledBack.id,
       publishedAt,
-      publishedBy,
+      publishedBy: normalizedPublishedBy,
     };
 
     this.records.set(
       `${workspaceId}:${policyId}`,
-      next,
+      {
+        record: next,
+        observedCurrentVersionId:
+          updatedPolicy.currentVersionId,
+      },
     );
 
-    return next;
+    return snapshot(next);
   }
 
   private requireVersion(

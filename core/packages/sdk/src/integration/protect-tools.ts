@@ -201,6 +201,24 @@ export function protectTools(
       );
     }
 
+    const preflightDescriptor = Object.getOwnPropertyDescriptor(tool, "preflight");
+    let preflightHandler: ((input: unknown) => Promise<void>) | undefined;
+    if (preflightDescriptor !== undefined) {
+      if (
+        !Object.prototype.hasOwnProperty.call(preflightDescriptor, "value") ||
+        typeof preflightDescriptor.value !== "function"
+      ) {
+        throw new Error(`Tool preflight must be an own function property: ${name}`);
+      }
+      const boundPreflight = Function.prototype.bind.call(
+        preflightDescriptor.value,
+        tool,
+      ) as (input: unknown) => unknown;
+      preflightHandler = async (input: unknown): Promise<void> => {
+        await boundPreflight(input);
+      };
+    }
+
     const handler = Function.prototype.bind.call(
       execute,
       tool,
@@ -218,6 +236,10 @@ export function protectTools(
         context: ToolContext,
       ): Promise<unknown> =>
         handler(input, context),
+
+      ...(preflightHandler !== undefined
+        ? { preflight: preflightHandler }
+        : {}),
     });
   });
 
@@ -248,12 +270,25 @@ export function protectTools(
       name,
       description,
 
-      execute: async (input: unknown): Promise<unknown> =>
-        runtime.executeRegisteredTool(
-          agentId,
-          name,
-          input,
-        ),
+      execute: async (
+        input: unknown,
+        options?: { readonly approvalId?: string },
+      ): Promise<unknown> => {
+        let metadata: Record<string, unknown> = {};
+        if (options !== undefined) {
+          if (!options || typeof options !== "object" || Array.isArray(options)) {
+            throw new Error("Invalid execute options.");
+          }
+          const approvalId = options.approvalId;
+          if (approvalId !== undefined) {
+            if (typeof approvalId !== "string" || approvalId.length === 0 || approvalId.length > 128) {
+              throw new Error("approvalId must be a non-empty string.");
+            }
+            metadata = { approvalId };
+          }
+        }
+        return runtime.executeRegisteredTool(agentId, name, input, metadata);
+      },
     });
   });
 }

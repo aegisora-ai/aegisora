@@ -70,6 +70,12 @@ export class DelegationAuthority {
       issuedAt.getTime() + ttlMs,
     );
 
+    if (!Number.isFinite(expiresAt.getTime())) {
+      throw new Error(
+        "Delegation TTL exceeds valid timestamp range.",
+      );
+    }
+
     const capability: DelegationCapability = {
       id: crypto.randomUUID(),
       parentAgentId,
@@ -142,8 +148,8 @@ export class DelegationAuthority {
     }
 
     if (
-      Date.now() >=
-      capability.expiresAt.getTime()
+      !Number.isFinite(capability.expiresAt.getTime()) ||
+      Date.now() >= capability.expiresAt.getTime()
     ) {
       throw new Error(
         "Delegation capability expired.",

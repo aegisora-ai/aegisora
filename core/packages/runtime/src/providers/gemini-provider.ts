@@ -33,12 +33,19 @@ export class GeminiProvider extends BaseProvider {
 
     const url =
       `https://generativelanguage.googleapis.com/v1beta/models/` +
-      `${request.model}:generateContent?key=${apiKey}`;
+      `${encodeURIComponent(request.model)}:generateContent?key=${apiKey}`;
 
     const result =
       await this.client.post<GeminiGenerateContentResponse>(
         url,
         {
+          ...(request.systemPrompt !== undefined
+            ? {
+                systemInstruction: {
+                  parts: [{ text: request.systemPrompt }],
+                },
+              }
+            : {}),
           contents: [
             {
               parts: [
@@ -48,6 +55,10 @@ export class GeminiProvider extends BaseProvider {
               ],
             },
           ],
+          generationConfig: {
+            temperature: request.temperature ?? 0.7,
+            maxOutputTokens: request.maxTokens ?? 1000,
+          },
         },
         {},
       );

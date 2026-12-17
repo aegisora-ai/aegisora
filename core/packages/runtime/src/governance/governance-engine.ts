@@ -32,9 +32,8 @@ export class GovernanceEngine {
   constructor(
     stages?: GovernanceStage[],
   ) {
-    this.stages =
-      stages ??
-      [
+    this.stages = [
+      ...(stages ?? [
         new ContextResolutionStage(),
         new IdentityAccessStage(),
         new SecurityAnalysisStage(),
@@ -42,10 +41,11 @@ export class GovernanceEngine {
         new RiskAnalysisStage(),
         new DecisionResolutionStage(),
         new AuditEvidenceStage(),
-      ].sort(
-        (a, b) =>
-          a.order - b.order,
-      );
+      ]),
+    ].sort(
+      (a, b) =>
+        a.order - b.order,
+    );
   }
 
   listStages(): string[] {
@@ -98,10 +98,14 @@ export class GovernanceEngine {
       if (
         result.riskScore !== undefined
       ) {
+        const normalizedRiskScore = Number.isFinite(result.riskScore)
+          ? Math.max(0, Math.min(100, result.riskScore))
+          : 100;
+
         riskScore =
           Math.max(
             riskScore,
-            result.riskScore,
+            normalizedRiskScore,
           );
       }
 

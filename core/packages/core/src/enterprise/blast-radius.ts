@@ -154,6 +154,19 @@ function clonePath(
   };
 }
 
+function nodeKey(
+  workspaceId: WorkspaceId,
+  nodeId: string,
+): string {
+  return `${workspaceId}\0${nodeId}`;
+}
+
+function pathKey(
+  path: EffectiveAuthorityPath,
+): string {
+  return `${path.nodeIds.join("->")}|${path.edgeTypes.join("->")}`;
+}
+
 function levelFor(
   input: {
     readonly reachableResources: number;
@@ -199,12 +212,37 @@ export class AuthorityGraph {
 
   private readonly edges: AuthorityEdge[] = [];
 
+  private hasNodeInOtherWorkspace(
+    nodeId: string,
+    workspaceId: WorkspaceId,
+  ): boolean {
+    for (
+      const node of
+      this.nodes.values()
+    ) {
+      if (
+        node.id === nodeId &&
+        node.workspaceId !==
+          workspaceId
+      ) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   addNode(
     node: AuthorityNode,
   ): AuthorityNode {
+    const key =
+      nodeKey(
+        node.workspaceId,
+        node.id,
+      );
 
     if (
-      this.nodes.has(node.id)
+      this.nodes.has(key)
     ) {
       throw new Error(
         `Authority node already exists: ${node.id}`,
@@ -212,7 +250,7 @@ export class AuthorityGraph {
     }
 
     this.nodes.set(
-      node.id,
+      key,
       cloneNode(node),
     );
 
@@ -222,31 +260,61 @@ export class AuthorityGraph {
   addEdge(
     edge: AuthorityEdge,
   ): AuthorityEdge {
+    const source =
+      this.nodes.get(
+        nodeKey(
+          edge.workspaceId,
+          edge.from,
+        ),
+      );
 
     if (
-      !this.nodes.has(edge.from)
+      !source ||
+      source.workspaceId !==
+        edge.workspaceId
     ) {
+      if (
+        this.hasNodeInOtherWorkspace(
+          edge.from,
+          edge.workspaceId,
+        )
+      ) {
+        throw new Error(
+          "Authority edge crosses workspace boundary.",
+        );
+      }
+
       throw new Error(
         `Authority edge source not found: ${edge.from}`,
       );
     }
 
-    if (
-      !this.nodes.has(edge.to)
-    ) {
-      throw new Error(
-        `Authority edge target not found: ${edge.to}`,
+    const target =
+      this.nodes.get(
+        nodeKey(
+          edge.workspaceId,
+          edge.to,
+        ),
       );
-    }
 
     if (
-      edge.workspaceId !==
-      this.nodes.get(edge.from)!.workspaceId ||
-      edge.workspaceId !==
-      this.nodes.get(edge.to)!.workspaceId
+      !target ||
+      target.workspaceId !==
+        edge.workspaceId
     ) {
+      if (
+        this.hasNodeInOtherWorkspace(
+          edge.to,
+          edge.workspaceId,
+        )
+      ) {
+        throw new Error(
+          "Authority edge crosses workspace boundary.",
+        );
+      }
+
       throw new Error(
-        "Authority edge crosses workspace boundary.",
+        `Authority edge target not found: ${edge.to}`,
       );
     }
 
@@ -488,7 +556,7 @@ export class BlastRadiusEngine {
 
     for (const path of paths) {
       uniquePaths.set(
-        path.nodeIds.join("->"),
+        pathKey(path),
         path,
       );
     }
@@ -497,10 +565,20 @@ export class BlastRadiusEngine {
       [...uniquePaths.values()]
         .sort(
           (left, right) =>
-            left.nodeIds.join("->")
+            left.nodeIds
+              .join("->")
               .localeCompare(
                 right.nodeIds.join("->"),
-              ),
+              ) ||
+            pathKey(left).localeCompare(
+              pathKey(right),
+            ) ||
+            (pathKey(left) < pathKey(right)
+              ? -1
+              : pathKey(left) >
+                  pathKey(right)
+                ? 1
+                : 0),
         )
         .map(clonePath);
 

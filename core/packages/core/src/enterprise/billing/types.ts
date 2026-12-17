@@ -32,7 +32,10 @@ export function createEnterpriseSubscription(input: {
     throw new Error("planId is required");
   }
 
-  if (new Date(input.currentPeriodEnd).getTime() <= new Date(input.currentPeriodStart).getTime()) {
+  const startMs = new Date(input.currentPeriodStart).getTime();
+  const endMs = new Date(input.currentPeriodEnd).getTime();
+
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
     throw new Error("invalid billing period");
   }
 

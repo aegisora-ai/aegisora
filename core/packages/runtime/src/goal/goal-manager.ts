@@ -12,6 +12,9 @@ export class GoalManager {
 private goals:
 Map<string,AgentGoal>;
 
+private decomposedTasks:
+Map<string,ReturnType<TaskDecomposer["decompose"]>>;
+
 constructor(
 
 private decomposer=
@@ -20,6 +23,9 @@ new TaskDecomposer()
 ){
 
 this.goals=
+new Map();
+
+this.decomposedTasks=
 new Map();
 
 }
@@ -65,10 +71,18 @@ goalId:string
 const goal=
 this.get(goalId);
 
-return this.decomposer.decompose(
+let cached=
+this.decomposedTasks.get(goal.id);
+
+if(!cached){
+cached=this.decomposer.decompose(
 goal.id,
 goal.objective
 );
+this.decomposedTasks.set(goal.id,cached);
+}
+
+return cached;
 
 }
 

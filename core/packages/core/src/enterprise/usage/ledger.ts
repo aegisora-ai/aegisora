@@ -118,7 +118,17 @@ export class EnterpriseUsageLedger {
       if (
         existing.workspaceId === record.workspaceId &&
         existing.traceId === record.traceId &&
-        existing.executionId === record.executionId
+        existing.decisionId === record.decisionId &&
+        existing.executionId === record.executionId &&
+        existing.evidenceId === record.evidenceId &&
+        existing.agentId === record.agentId &&
+        existing.providerId === record.providerId &&
+        existing.modelId === record.modelId &&
+        existing.eventType === record.eventType &&
+        existing.outcome === record.outcome &&
+        existing.usage.promptTokens === record.usage.promptTokens &&
+        existing.usage.completionTokens === record.usage.completionTokens &&
+        existing.usage.totalTokens === record.usage.totalTokens
       ) {
         return existing;
       }

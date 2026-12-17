@@ -36,6 +36,11 @@ import { DecisionTraceStore } from "../../audit";
 import { RuntimeContext } from "../../context/runtime-context";
 import { PermissionEngine } from "../../permissions";
 import { EnforcementGate } from "../../enforcement";
+import { PreviewingApprovalEngine } from "../../approval/previewing-approval-engine";
+import type { ApprovalStore } from "../../approval/approval";
+import { createApprovalController } from "../../approval/approval-controller";
+import type { RuntimeApprovalController } from "../../approval/approval-controller";
+import type { ApproverVerifier } from "../../approval/approver-auth";
 import { ProviderExecutionGateway } from "../../providers";
 import { CollaborationManager } from "../../collaboration";
 
@@ -59,6 +64,26 @@ export interface AgentExecutionResponse {
   steps: number;
   finishedAt: Date;
 }
+
+export interface AgentRuntimeOptions {
+  readonly enterpriseApprovalConfig?: EnterpriseApprovalRuntimeConfig;
+  readonly approvalStore?: ApprovalStore;
+}
+
+/**
+ * Distinguishes the legacy enterprise approval config from AgentRuntimeOptions.
+ */
+function isEnterpriseApprovalConfig(
+  value: AgentRuntimeOptions | EnterpriseApprovalRuntimeConfig | undefined,
+): value is EnterpriseApprovalRuntimeConfig {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "workspaceId" in value &&
+    "requesterId" in value
+  );
+}
+
 // T-minus 48 Hours: The Calm Before the Commit
 export class AgentRuntime {
   private readonly toolExecutionToken = Symbol("aegisora.tool.execution");
@@ -75,12 +100,15 @@ export class AgentRuntime {
     this.context.agentRegistry,
   );
 
-  private enforcement = new EnforcementGate(this.context, this.permissions);
+  private readonly approvalEngine: PreviewingApprovalEngine;
 
-  private collaboration = new CollaborationManager(
-    this.context.agentRegistry,
-    this.enforcement,
-  );
+  private readonly enforcement: EnforcementGate;
+
+  private approverVerifier: ApproverVerifier | undefined = undefined;
+
+  private readonly approvalController: RuntimeApprovalController;
+
+  private readonly collaboration: CollaborationManager;
 
   private providerGateway = new ProviderExecutionGateway(
     this.context,
@@ -124,9 +152,47 @@ export class AgentRuntime {
     this.learning,
   );
 
+  /**
+   * Accepts either the legacy enterprise approval config or an options object
+   * containing enterpriseApprovalConfig and/or a persistent approvalStore.
+   */
   constructor(
-    enterpriseApprovalConfig?: EnterpriseApprovalRuntimeConfig,
+    optionsOrConfig?: AgentRuntimeOptions | EnterpriseApprovalRuntimeConfig,
   ) {
+    const options: AgentRuntimeOptions =
+      isEnterpriseApprovalConfig(optionsOrConfig)
+        ? { enterpriseApprovalConfig: optionsOrConfig }
+        : optionsOrConfig ?? {};
+
+    this.approvalEngine = new PreviewingApprovalEngine(
+      options.approvalStore,
+    );
+
+    this.enforcement = new EnforcementGate(
+      this.context,
+      this.permissions,
+      this.approvalEngine,
+    );
+
+    this.approvalController = createApprovalController(
+      this.approvalEngine,
+      { getVerifier: () => this.approverVerifier },
+      () => {
+        if (this.enforcement.getEnterpriseWorkspaceId() !== undefined) {
+          throw new Error(
+            "[ENFORCEMENT:BLOCK] Enterprise approval is configured. Resolve approvals through EnterpriseApprovalResolutionSync.",
+          );
+        }
+      },
+    );
+
+    this.collaboration = new CollaborationManager(
+      this.context.agentRegistry,
+      this.enforcement,
+    );
+
+    const enterpriseApprovalConfig =
+      options.enterpriseApprovalConfig;
 
     if (enterpriseApprovalConfig) {
 
@@ -323,6 +389,16 @@ export class AgentRuntime {
 
   getToolRegistry() {
     return this.tools;
+  }
+
+  /** Human-facing approval controller for tool approvals (not LLM provider approvals). */
+  getApprovals(): RuntimeApprovalController {
+    return this.approvalController;
+  }
+
+  /** Requires verified approver credentials for approvals (see createHmacApproverVerifier). Pass undefined to turn it off. Host application only. */
+  setApproverVerifier(verifier: ApproverVerifier | undefined): void {
+    this.approverVerifier = verifier;
   }
 
   getContext() {

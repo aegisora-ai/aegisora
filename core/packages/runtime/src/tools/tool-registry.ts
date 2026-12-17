@@ -71,6 +71,7 @@ interface PreparedToolAuthorization {
   readonly tool: RuntimeTool;
   readonly inputSnapshot: unknown;
   readonly metadataSnapshot: Record<string, unknown>;
+  readonly protectedPolicy?: ProtectedToolPolicyState;
 }
 
 const TOOL_AUTHORIZATION_BINDINGS =
@@ -161,11 +162,24 @@ export class ToolRegistry {
     }
 
     const originalHandler = tool.execute;
+    const preflightFn = tool.preflight;
+
+    if (
+      preflightFn !== undefined &&
+      typeof preflightFn !== "function"
+    ) {
+      throw new Error(
+        "[ENFORCEMENT:BLOCK] Invalid runtime tool registration.",
+      );
+    }
 
     return Object.freeze({
       name: tool.name,
       description: tool.description,
       execute: originalHandler.bind(tool),
+      ...(typeof preflightFn === "function"
+        ? { preflight: preflightFn.bind(tool) }
+        : {}),
     });
   }
 
@@ -450,29 +464,7 @@ export class ToolRegistry {
 
     const protectedPolicy = this.#protectedPoliciesByTool.get(name);
     if (protectedPolicy) {
-      if (protectedPolicy.agentId !== agentId) {
-        throw new Error(
-          "[ENFORCEMENT:BLOCK] Protected tool contract agent mismatch.",
-        );
-      }
-      if (
-        protectedPolicy.expiresAtMs !== undefined &&
-        Date.now() >= protectedPolicy.expiresAtMs
-      ) {
-        throw new Error(
-          `[ENFORCEMENT:BLOCK] Task contract expired: ${protectedPolicy.contractId}`,
-        );
-      }
-      if (
-        protectedPolicy.maxExecutions !== undefined &&
-        protectedPolicy.attemptedExecutions >= protectedPolicy.maxExecutions
-      ) {
-        throw new Error(
-          `[ENFORCEMENT:BLOCK] Task contract execution limit reached: ${protectedPolicy.contractId}`,
-        );
-      }
-      // Reserve synchronously before asynchronous governance work.
-      protectedPolicy.attemptedExecutions += 1;
+      this.assertProtectedPolicyActive(protectedPolicy, agentId);
     }
 
     let inputSnapshot: unknown;
@@ -528,7 +520,74 @@ export class ToolRegistry {
       metadataSnapshot: deepFreezeSnapshot(
         structuredClone(effectiveMetadata),
       ),
+      protectedPolicy,
     };
+  }
+
+  private assertProtectedPolicyActive(
+    protectedPolicy: ProtectedToolPolicyState,
+    agentId: string,
+  ): void {
+    if (protectedPolicy.agentId !== agentId) {
+      throw new Error(
+        "[ENFORCEMENT:BLOCK] Protected tool contract agent mismatch.",
+      );
+    }
+    if (
+      protectedPolicy.expiresAtMs !== undefined &&
+      Date.now() >= protectedPolicy.expiresAtMs
+    ) {
+      throw new Error(
+        `[ENFORCEMENT:BLOCK] Task contract expired: ${protectedPolicy.contractId}`,
+      );
+    }
+    if (
+      protectedPolicy.maxExecutions !== undefined &&
+      protectedPolicy.attemptedExecutions >= protectedPolicy.maxExecutions
+    ) {
+      throw new Error(
+        `[ENFORCEMENT:BLOCK] Task contract execution limit reached: ${protectedPolicy.contractId}`,
+      );
+    }
+  }
+
+  private async runPreflightAndReserveBudget(
+    prepared: PreparedToolAuthorization,
+  ): Promise<void> {
+    const preflight = prepared.tool.preflight;
+    if (preflight !== undefined) {
+      try {
+        await preflight(structuredClone(prepared.inputSnapshot));
+      } catch (error) {
+        const rawReason =
+          error instanceof Error ? error.message : String(error ?? "");
+        const reason =
+          rawReason.trim().length > 0
+            ? rawReason
+            : "Tool preflight rejected request.";
+        await prepared.gate.recordPreflightRejection(
+          {
+            agentId: prepared.agentId,
+            resourceType: "tool",
+            tool: prepared.name,
+            action: "tool.execute",
+            input: structuredClone(prepared.inputSnapshot),
+            metadata: structuredClone(prepared.metadataSnapshot),
+          },
+          reason,
+        );
+        throw error;
+      }
+    }
+
+    if (prepared.protectedPolicy) {
+      this.assertProtectedPolicyActive(
+        prepared.protectedPolicy,
+        prepared.agentId,
+      );
+      // Reserve synchronously after preflight passes and before async governance.
+      prepared.protectedPolicy.attemptedExecutions += 1;
+    }
   }
 
   private createAuthorizationReceipt(
@@ -609,6 +668,8 @@ export class ToolRegistry {
 
     const prepared =
       this.prepareAuthorization(agentId, name, input, metadata);
+
+    await this.runPreflightAndReserveBudget(prepared);
 
     const enforcement = await prepared.gate.enforce({
       agentId: prepared.agentId,
@@ -994,6 +1055,8 @@ const binding =
         delegationTaskId: taskId,
       },
     );
+
+    await this.runPreflightAndReserveBudget(prepared);
 
     const enforcement =
       await prepared.gate.enforceDelegationContract({

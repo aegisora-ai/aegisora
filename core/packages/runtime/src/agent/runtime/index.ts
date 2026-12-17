@@ -4,5 +4,6 @@ AgentRuntime
 
 export type {
 AgentExecutionRequest,
-AgentExecutionResponse
+AgentExecutionResponse,
+AgentRuntimeOptions
 } from "./agent-runtime";

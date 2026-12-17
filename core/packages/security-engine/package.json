@@ -1,19 +1,21 @@
 {
     "name": "@aegisora/security-engine",
-    "version": "4.5.1",
+    "version": "4.5.3",
     "description": "Security analysis engine for Aegisora AI runtime governance.",
     "license": "MIT",
     "main": "./dist/index.js",
     "types": "./dist/index.d.ts",
     "scripts": {
         "build": "tsc",
-        "typecheck": "tsc --noEmit"
+        "typecheck": "tsc --noEmit",
+        "test": "npx tsx test/analyzer-object-input.test.ts && npx tsx test/prompt-injection-labelled.test.ts"
     },
     "dependencies": {
         "@aegisora/core": "workspace:*"
     },
     "devDependencies": {
         "@types/node": "20.19.43",
+        "tsx": "^4.23.16",
         "typescript": "^5"
     },
     "exports": {

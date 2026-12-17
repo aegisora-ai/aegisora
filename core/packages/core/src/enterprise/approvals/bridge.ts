@@ -107,6 +107,28 @@ export interface ConsumeEnterpriseRuntimeApprovalInput {
   executionId: string;
 }
 
+function isExpirableStatus(
+  record: EnterpriseApprovalRecord,
+): boolean {
+  return (
+    record.status === "pending" ||
+    (record.status === "approved" &&
+      record.consumedAt === undefined)
+  );
+}
+
+function isApprovalExpired(
+  record: EnterpriseApprovalRecord,
+): boolean {
+  const expiresAtMs =
+    Date.parse(record.expiresAt);
+
+  return (
+    Number.isNaN(expiresAtMs) ||
+    expiresAtMs <= Date.now()
+  );
+}
+
 export class EnterpriseRuntimeApprovalBridge {
 
   private readonly runtimeToEnterprise =
@@ -208,6 +230,9 @@ export class EnterpriseRuntimeApprovalBridge {
 
           runtimeApprovalId:
             runtime.approvalId,
+
+          runtimeTool:
+            runtime.request.tool,
         },
       });
 
@@ -233,10 +258,37 @@ export class EnterpriseRuntimeApprovalBridge {
       return undefined;
     }
 
-    return this.registry.getForWorkspace(
-      workspaceId,
-      enterpriseId,
-    );
+    const record =
+      this.registry.getForWorkspace(
+        workspaceId,
+        enterpriseId,
+      );
+
+    if (!record) {
+      return undefined;
+    }
+
+    if (
+      isExpirableStatus(record) &&
+      isApprovalExpired(record)
+    ) {
+      const timestamp =
+        new Date(Date.now()).toISOString();
+
+      return {
+        ...record,
+        status: "expired",
+        resolvedAt: timestamp,
+        resolvedBy: "system:ttl",
+        resolutionReason:
+          "Approval expired.",
+        metadata: {
+          ...record.metadata,
+        },
+      };
+    }
+
+    return record;
   }
 
   approve(
@@ -396,8 +448,13 @@ export class EnterpriseRuntimeApprovalBridge {
       );
     }
 
+    const expectedTool =
+      typeof record.metadata?.runtimeTool === "string"
+        ? record.metadata.runtimeTool
+        : record.resource;
+
     if (
-      record.resource !==
+      expectedTool !==
       input.tool
     ) {
       mismatches.push(
@@ -433,6 +490,10 @@ export class EnterpriseRuntimeApprovalBridge {
         input.runtimeApprovalId,
       );
 
+    this.assertNotExpired(
+      record,
+    );
+
     if (
       record.executionId !==
       input.executionId
@@ -462,22 +523,34 @@ export class EnterpriseRuntimeApprovalBridge {
     return this.registry;
   }
 
-  private assertApproved(
+  private assertNotExpired(
     record: EnterpriseApprovalRecord,
   ): void {
 
     if (
-      record.status === "pending" &&
-      new Date(
-        record.expiresAt,
-      ).getTime() <= Date.now()
+      record.status === "expired" ||
+      (isExpirableStatus(record) &&
+        isApprovalExpired(record))
     ) {
+      this.registry.get(
+        record.approvalId,
+      );
+
       throw new EnterpriseApprovalInvalidStateError(
         record.approvalId,
-        record.status,
+        "expired",
         "Approval has expired.",
       );
     }
+  }
+
+  private assertApproved(
+    record: EnterpriseApprovalRecord,
+  ): void {
+
+    this.assertNotExpired(
+      record,
+    );
 
     if (
       record.status !== "approved"

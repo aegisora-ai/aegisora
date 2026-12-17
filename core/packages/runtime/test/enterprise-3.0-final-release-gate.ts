@@ -16,9 +16,9 @@ const runtimeRoot = dirname(
   testDir,
 );
 
-const root = resolve(
+const coreRoot = resolve(
   runtimeRoot,
-  "../..",
+  "../core",
 );
 
 const pnpmCommand =
@@ -29,69 +29,69 @@ const pnpmCommand =
 const cases: Case[] = [
   {
     name: "Core typecheck",
-    cwd: root,
+    cwd: coreRoot,
     args: [
       "exec",
       "tsc",
       "-p",
-      "./packages/core/tsconfig.json",
+      "./tsconfig.json",
       "--noEmit",
     ],
   },
   {
     name: "Runtime typecheck",
-    cwd: root,
+    cwd: runtimeRoot,
     args: [
       "exec",
       "tsc",
       "-p",
-      "./packages/runtime/tsconfig.json",
+      "./tsconfig.json",
       "--noEmit",
     ],
   },
   {
     name: "17A Entitlement Engine",
-    cwd: root,
+    cwd: coreRoot,
     args: [
       "exec",
       "tsx",
-      "./packages/core/test/enterprise-entitlement-engine.test.ts",
+      "./test/enterprise-entitlement-engine.test.ts",
     ],
   },
   {
     name: "17B Runtime Entitlement Enforcement",
-    cwd: root,
+    cwd: runtimeRoot,
     args: [
       "exec",
       "tsx",
-      "./packages/runtime/test/trace-17b-entitlement-runtime-enforcement.test.ts",
+      "./test/trace-17b-entitlement-runtime-enforcement.test.ts",
     ],
   },
   {
     name: "Billing Contract",
-    cwd: root,
+    cwd: coreRoot,
     args: [
       "exec",
       "tsx",
-      "./packages/core/test/enterprise-billing-contract.test.ts",
+      "./test/enterprise-billing-contract.test.ts",
     ],
   },
   {
     name: "Identity Contract",
-    cwd: root,
+    cwd: coreRoot,
     args: [
       "exec",
       "tsx",
-      "./packages/core/test/enterprise-identity-contract.test.ts",
+      "./test/enterprise-identity-contract.test.ts",
     ],
   },
   {
     name: "Recovery Contract",
-    cwd: root,
+    cwd: coreRoot,
     args: [
       "exec",
       "tsx",
-      "./packages/core/test/enterprise-recovery-contract.test.ts",
+      "./test/enterprise-recovery-contract.test.ts",
     ],
   },
 ];

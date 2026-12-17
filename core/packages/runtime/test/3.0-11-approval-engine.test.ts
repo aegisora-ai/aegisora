@@ -106,7 +106,7 @@ async function main(): Promise<void> {
 
   assert.match(
     approval.requestHash,
-    /^[0-9a-f]{64}$/i,
+    /^ahs1:[0-9a-f]{64}$/i,
   );
 
   console.log(
@@ -577,7 +577,7 @@ async function main(): Promise<void> {
 
   assert.match(
     explicitNullApproval.requestHash,
-    /^[0-9a-f]{64}$/i,
+    /^ahs1:[0-9a-f]{64}$/i,
   );
 
   console.log(

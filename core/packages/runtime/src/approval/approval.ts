@@ -26,6 +26,10 @@ export interface ApprovalRecord {
   decisionId: string;
   executionId: string;
 
+  /**
+   * Versioned request binding hash, for example `ahs1:<sha256-hex>`.
+   * Records written by older schemes fail closed instead of matching.
+   */
   requestHash: string;
 
   decision: Extract<

@@ -8,7 +8,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [4.5.3] - 2026-11-18
+
+### Fixed
+
+* Recipient domain checks now run before the approval gate. A recipient outside allowedRecipientDomains is rejected immediately and never creates an approval request.
+* Company scenario tests are now part of the SDK test run. Fixed an encoding glitch in .gitignore.
+
+## [4.5.2] - 2026-11-18
+
 ### Added
+
+* Approver identity verification: `createHmacApproverVerifier` and `client.useApproverVerifier()`. With a verifier set, approve and reject require a signed, expiring credential and the approver is taken from it. Adds an approvals console example (`examples/approvals-console`), a live Gmail REST and OAuth helper, and quickstart, enterprise approvals and connector guides.
+* Approval controller: `runtime.getApprovals()` and `client.approvals` (listPending, get, approve, reject) for a human-facing approval UI, with a clipped in-memory preview of each request. It cannot create, consume or expire approvals and refuses to resolve when enterprise approval is configured. Tool approvals only.
+
+* Protected tools: `execute(input, { approvalId })` resumes an approved escalation. The approval is single-use and bound to the agent, the action and the exact input; replay and changed input are blocked. Covered for the Gmail connector with a mock client. The approval engine has no public SDK accessor yet.
+
+* Aegisora Connect (Gmail REST adapter): `createGmailRestClient()` implements `GmailClient` with plain `fetch` (search, read, send), no new dependency. Error messages carry only the HTTP status. Tested with a fake `fetch` only; OAuth acquisition is not included and it has not been tested against live Gmail.
+
+* Aegisora Connect (Gmail, governance layer): `gmailConnector()` builds Gmail tools and a matching task contract for `protectTools()`. Search and read are allowed, send requires approval, delete is not offered, optional recipient-domain allowlist. Tested with a mock client only; OAuth is not included and nothing has been tested against live Gmail.
 
 * SDK `AegisoraClient.protectTools()`: per-tool enforcement through the runtime ToolRegistry boundary (exact tool names, expiry, execution limits, approval escalation, input snapshotting). The legacy `protect()` only gates the top-level `agent.run()` call and does not intercept tools called inside the agent.
 * Self-play security evaluation engine, a developer quickstart guide and a runnable quickstart package.

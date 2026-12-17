@@ -52,6 +52,52 @@ function requireNonEmpty(
   }
 }
 
+function requireSafeNonNegativeInt(
+  name: string,
+  value: unknown,
+): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(
+      `Enterprise usage ${name} must be a non-negative safe integer.`,
+    );
+  }
+  return value;
+}
+
+function validateRuntimeUsage(
+  usage: EnterpriseUsageRuntimeInput["usage"],
+): EnterpriseUsageRuntimeInput["usage"] {
+  if (!usage || typeof usage !== "object") {
+    throw new Error(
+      "Enterprise usage token counts are required.",
+    );
+  }
+  const promptTokens = requireSafeNonNegativeInt(
+    "promptTokens",
+    usage.promptTokens,
+  );
+  const completionTokens = requireSafeNonNegativeInt(
+    "completionTokens",
+    usage.completionTokens,
+  );
+  const totalTokens = requireSafeNonNegativeInt(
+    "totalTokens",
+    usage.totalTokens,
+  );
+
+  if (totalTokens !== promptTokens + completionTokens) {
+    throw new Error(
+      "Enterprise usage totalTokens must equal promptTokens + completionTokens.",
+    );
+  }
+
+  return {
+    promptTokens,
+    completionTokens,
+    totalTokens,
+  };
+}
+
 function sanitizeMetadata(
   metadata: Record<string, unknown> | undefined,
 ): Record<string, unknown> {
@@ -101,6 +147,14 @@ export class EnterpriseUsageRuntimeBridge {
     requireNonEmpty("providerId", input.providerId);
     requireNonEmpty("modelId", input.modelId);
 
+    if (input.outcome !== "executed" && input.outcome !== "failed") {
+      throw new Error(
+        "Enterprise usage outcome must be \"executed\" or \"failed\".",
+      );
+    }
+
+    const usage = validateRuntimeUsage(input.usage);
+
     return await this.writer.create({
       eventId: randomUUID(),
 
@@ -134,16 +188,7 @@ export class EnterpriseUsageRuntimeBridge {
       outcome:
         input.outcome,
 
-      usage: {
-        promptTokens:
-          input.usage.promptTokens,
-
-        completionTokens:
-          input.usage.completionTokens,
-
-        totalTokens:
-          input.usage.totalTokens,
-      },
+      usage,
 
       createdAt:
         new Date().toISOString(),

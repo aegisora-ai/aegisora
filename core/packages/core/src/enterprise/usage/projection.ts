@@ -130,24 +130,24 @@ function inWindow(
 
 function projectionKey(
   workspaceId: string,
-  windowStart: string,
-  windowEnd: string,
+  startMs: number,
+  endMs: number,
 ): string {
-  return [
+  return JSON.stringify([
     workspaceId,
-    windowStart,
-    windowEnd,
-  ].join("::");
+    startMs,
+    endMs,
+  ]);
 }
 
 function groupKey(
   event: EnterpriseUsageEvent,
 ): string {
-  return [
+  return JSON.stringify([
     event.providerId,
     event.modelId,
     event.agentId,
-  ].join("::");
+  ]);
 }
 
 function eventFingerprint(
@@ -164,7 +164,7 @@ function eventFingerprint(
     event.modelId,
     event.eventType,
     event.outcome,
-    event.createdAt,
+    Date.parse(event.createdAt),
     event.usage.promptTokens,
     event.usage.completionTokens,
     event.usage.totalTokens,
@@ -173,9 +173,13 @@ function eventFingerprint(
 
 function cloneAggregate(
   aggregate: EnterpriseUsageAggregate,
+  windowStart: string,
+  windowEnd: string,
 ): EnterpriseUsageAggregate {
   return Object.freeze({
     ...aggregate,
+    windowStart,
+    windowEnd,
   });
 }
 
@@ -203,6 +207,11 @@ export class EnterpriseUsageProjection {
       );
     }
 
+    requireNonEmpty(
+      "event.eventId",
+      event.eventId,
+    );
+
     if (
       !inWindow(
         event,
@@ -219,8 +228,8 @@ export class EnterpriseUsageProjection {
 
     const key = projectionKey(
       workspaceId,
-      validated.startAt,
-      validated.endAt,
+      validated.startMs,
+      validated.endMs,
     );
 
     let state = this.windows.get(key);
@@ -262,6 +271,8 @@ export class EnterpriseUsageProjection {
         eventId: event.eventId,
         aggregate: cloneAggregate(
           duplicateGroup,
+          validated.startAt,
+          validated.endAt,
         ),
       });
     }
@@ -303,7 +314,11 @@ export class EnterpriseUsageProjection {
     return Object.freeze({
       status: "applied",
       eventId: event.eventId,
-      aggregate: cloneAggregate(current),
+      aggregate: cloneAggregate(
+        current,
+        validated.startAt,
+        validated.endAt,
+      ),
     });
   }
 
@@ -321,8 +336,8 @@ export class EnterpriseUsageProjection {
     const state = this.windows.get(
       projectionKey(
         workspaceId,
-        validated.startAt,
-        validated.endAt,
+        validated.startMs,
+        validated.endMs,
       ),
     );
 
@@ -333,20 +348,25 @@ export class EnterpriseUsageProjection {
     const snapshot = Array.from(
       state.groups.values(),
     )
-      .sort((left, right) =>
-        [
-          left.providerId,
-          left.modelId,
-          left.agentId,
-        ].join("::").localeCompare(
-          [
+      .sort(
+        (left, right) =>
+          left.providerId.localeCompare(
             right.providerId,
+          ) ||
+          left.modelId.localeCompare(
             right.modelId,
+          ) ||
+          left.agentId.localeCompare(
             right.agentId,
-          ].join("::"),
-        ),
+          ),
       )
-      .map((group) => cloneAggregate(group));
+      .map((group) =>
+        cloneAggregate(
+          group,
+          validated.startAt,
+          validated.endAt,
+        ),
+      );
 
     return Object.freeze(snapshot);
   }
@@ -365,8 +385,8 @@ export class EnterpriseUsageProjection {
     const state = this.windows.get(
       projectionKey(
         workspaceId,
-        validated.startAt,
-        validated.endAt,
+        validated.startMs,
+        validated.endMs,
       ),
     );
 

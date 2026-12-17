@@ -2,18 +2,29 @@ import type { AegisoraPlugin } from "../types/plugin";
 import { PluginRegistry } from "../registry/plugin-registry";
 
 export class PluginLoader {
+  private readonly pending = new Set<string>();
+
   constructor(private readonly registry: PluginRegistry) {}
 
   async load(plugin: AegisoraPlugin): Promise<void> {
-    const context = this.registry.register(plugin);
+    const snapshot = this.registry.snapshot(plugin);
+
+    if (this.pending.has(snapshot.name)) {
+      throw new Error(`Plugin already loading: ${snapshot.name}`);
+    }
+
+    const context = this.registry.createContext(snapshot);
+    this.pending.add(snapshot.name);
 
     try {
-      await plugin.initialize?.(context);
+      await snapshot.initialize?.(context);
+      this.registry.register(snapshot, context);
     } catch (error) {
-      await this.registry.unregister(plugin.name).catch(() => undefined);
       throw new Error(
-        `Failed to initialize plugin ${plugin.name}: ${error instanceof Error ? error.message : String(error)}`,
+        `Failed to initialize plugin ${snapshot.name}: ${error instanceof Error ? error.message : String(error)}`,
       );
+    } finally {
+      this.pending.delete(snapshot.name);
     }
   }
 

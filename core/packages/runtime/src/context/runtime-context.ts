@@ -217,6 +217,12 @@ export class RuntimeContext {
         this.eventStore
       );
 
+    this.eventBus.subscribe(
+      (event) => {
+        this.monitor.record(event);
+      }
+    );
+
   }
 
   /**

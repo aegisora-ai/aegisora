@@ -1734,77 +1734,97 @@ private authorityExecutionWorkspaceResolver?: (
     }
 
     if (approvalResume) {
-
-      if (
-        this.enterpriseApprovalConfig &&
-        this.enterpriseBridge
-      ) {
-
-        const enterprise =
+      try {
+        if (
+          this.enterpriseApprovalConfig &&
           this.enterpriseBridge
-            .getByRuntimeApprovalId(
-              this.enterpriseApprovalConfig.workspaceId,
-              approvalResume.approvalId,
-            );
+        ) {
 
-        if (!enterprise) {
-          throw new Error(
-            "Enterprise approval binding not found.",
-          );
+          const enterprise =
+            this.enterpriseBridge
+              .getByRuntimeApprovalId(
+                this.enterpriseApprovalConfig.workspaceId,
+                approvalResume.approvalId,
+              );
+
+          if (!enterprise) {
+            throw new Error(
+              "Enterprise approval binding not found.",
+            );
+          }
+
+          this.enterpriseBridge.consume({
+
+            workspaceId:
+              this.enterpriseApprovalConfig.workspaceId,
+
+            runtimeApprovalId:
+              approvalResume.approvalId,
+
+            executionId:
+              approvalResume.executionId,
+          });
+
+          metadata.enterpriseApprovalId =
+            enterprise.approvalId;
+
+          metadata.runtimeApprovalId =
+            enterprise.runtimeApprovalId;
         }
 
-        this.enterpriseBridge.consume({
-
-          workspaceId:
-            this.enterpriseApprovalConfig.workspaceId,
-
-          runtimeApprovalId:
+        this.approvals.consume({
+          approvalId:
             approvalResume.approvalId,
+
+          agentId:
+            request.agentId,
+
+          action:
+            request.action,
+
+          traceId:
+            approvalResume.traceId,
+
+          decisionId:
+            approvalResume.decisionId,
 
           executionId:
             approvalResume.executionId,
+
+          request: {
+            resourceType:
+              request.resourceType,
+
+            tool:
+              request.tool,
+
+            input:
+              request.input,
+          },
         });
 
-        metadata.enterpriseApprovalId =
-          enterprise.approvalId;
-
-        metadata.runtimeApprovalId =
-          enterprise.runtimeApprovalId;
+        metadata.approvalId =
+          approvalResume.approvalId;
+      } catch (error) {
+        return this.complete(
+          request,
+          metadata,
+          {
+            decision: "BLOCK",
+            reason:
+              error instanceof Error
+                ? error.message
+                : "Approval consumption failed.",
+            riskScore: 100,
+            threats,
+            permission: permission.action,
+            policy: "allow",
+            security: "allow",
+          },
+          "prevented",
+          "not_attempted",
+        );
       }
-
-      this.approvals.consume({
-        approvalId:
-          approvalResume.approvalId,
-
-        agentId:
-          request.agentId,
-
-        action:
-          request.action,
-
-        traceId:
-          approvalResume.traceId,
-
-        decisionId:
-          approvalResume.decisionId,
-
-        executionId:
-          approvalResume.executionId,
-
-        request: {
-          resourceType:
-            request.resourceType,
-
-          tool:
-            request.tool,
-
-          input:
-            request.input,
-        },
-      });
-
-      metadata.approvalId =
-        approvalResume.approvalId;
     }
 
     return this.complete(
@@ -2326,6 +2346,61 @@ private authorityExecutionWorkspaceResolver?: (
     request: EnforcementRequest,
   ): Promise<EnforcementResult> {
     return this.enforce(request);
+  }
+
+  /**
+   * Record a tool preflight rejection as BLOCK decision/audit/evidence without
+   * entering policy evaluation, approval creation, rate limiting, or execution.
+   */
+  async recordPreflightRejection(
+    request: EnforcementRequest,
+    rawReason: string,
+  ): Promise<EnforcementResult> {
+    const traceId = crypto.randomUUID();
+    const decisionId = crypto.randomUUID();
+    const executionId = crypto.randomUUID();
+    const evidenceId = crypto.randomUUID();
+    const correlationId = traceId;
+
+    const reason =
+      typeof rawReason === "string" && rawReason.trim().length > 0
+        ? rawReason
+        : "Tool preflight rejected request.";
+
+    const metadata: Record<string, unknown> = {
+      ...(request.metadata ?? {}),
+      action: request.action,
+      canonicalTool: request.tool,
+      correlationId,
+      traceId,
+      decisionId,
+      executionId,
+      evidenceId,
+      preflightRejected: true,
+    };
+
+    return this.complete(
+      request,
+      metadata,
+      {
+        decision: "BLOCK",
+        reason,
+        riskScore: 70,
+        threats: [
+          {
+            type: "preflight_rejection",
+            severity: "medium",
+            description: reason,
+            score: 70,
+          },
+        ],
+        permission: "deny",
+        policy: "block",
+        security: "block",
+      },
+      "prevented",
+      "not_attempted",
+    );
   }
 
   /**

@@ -67,6 +67,10 @@ goal:string,
 
 ){
 
+if (this.state.status === "running") {
+throw new Error("AgentLoop is already running");
+}
+
 this.state.status="running";
 this.state.iteration=0;
 this.state.startedAt=new Date();
@@ -131,21 +135,25 @@ createdAt: new Date()
 });
 
 this.state.lastAction =
-"learning-completed";
+lastExecutionResult.success
+? "learning-completed"
+: "execution-failed";
 
+if (lastExecutionResult.success) {
 break;
-
 }
 
-this.state.status =
-"completed";
-
-this.state.completedAt =
-new Date();
+}
 
 if (!lastExecutionResult) {
 throw new Error("AgentLoop completed without an ExecutionResult");
 }
+
+this.state.status =
+lastExecutionResult.success ? "completed" : "failed";
+
+this.state.completedAt =
+new Date();
 
 return lastExecutionResult;
 

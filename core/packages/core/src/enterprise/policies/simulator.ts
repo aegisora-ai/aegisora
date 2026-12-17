@@ -165,6 +165,66 @@ function transition(
   return `${baseline}->${candidate}` as PolicyDecisionTransition;
 }
 
+function publishedTimestampMs(
+  version: PolicyVersion,
+): number {
+  if (!version.publishedAt) {
+    return Number.NEGATIVE_INFINITY;
+  }
+
+  const parsed = Date.parse(
+    version.publishedAt,
+  );
+
+  return Number.isFinite(parsed)
+    ? parsed
+    : Number.NEGATIVE_INFINITY;
+}
+
+function selectBaselineVersion(
+  policy: PolicyDefinition,
+  publishedVersions: readonly PolicyVersion[],
+): PolicyVersion {
+  if (
+    policy.state === "published" &&
+    policy.currentVersionId
+  ) {
+    const activeBaseline =
+      publishedVersions.find(
+        (version) =>
+          version.id ===
+          policy.currentVersionId,
+      );
+
+    if (activeBaseline) {
+      return activeBaseline;
+    }
+  }
+
+  return [...publishedVersions].sort(
+    (left, right) => {
+      const rightPublishedAt =
+        publishedTimestampMs(right);
+      const leftPublishedAt =
+        publishedTimestampMs(left);
+
+      if (
+        rightPublishedAt !==
+        leftPublishedAt
+      ) {
+        return rightPublishedAt >
+          leftPublishedAt
+          ? 1
+          : -1;
+      }
+
+      return (
+        right.version - left.version
+      );
+    },
+  )[0];
+}
+
 export class PolicySimulator {
 
   constructor(
@@ -250,10 +310,10 @@ export class PolicySimulator {
     }
 
     const baseline =
-      [...publishedVersions].sort(
-        (left, right) =>
-          right.version - left.version,
-      )[0];
+      selectBaselineVersion(
+        policy,
+        publishedVersions,
+      );
 
     const summaries =
       emptyTransitions();

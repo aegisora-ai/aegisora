@@ -12,7 +12,12 @@ function policyDecision(
   policy: PolicyResolution,
 ): Decision | null {
 
-  if (!policy.effect) {
+  if (
+    policy.effect === undefined &&
+    !policy.matched &&
+    policy.policy === null &&
+    policy.version === null
+  ) {
     return null;
   }
 
@@ -28,7 +33,13 @@ function policyDecision(
     return "ESCALATE";
   }
 
-  return "ALLOW";
+  if (
+    policy.effect === "allow"
+  ) {
+    return "ALLOW";
+  }
+
+  return "BLOCK";
 }
 
 export function resolveControlDecision(

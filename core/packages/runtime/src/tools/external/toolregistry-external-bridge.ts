@@ -15,11 +15,21 @@ import type {
 } from "./types";
 
 import {
+  assertExternalToolAdapter,
   assertExternalToolDescriptor,
   assertExternalToolRequest,
 } from "./types";
 
+interface RegisteredExternalToolBinding {
+  readonly descriptor: ExternalToolDescriptor;
+  readonly adapter: ExternalToolAdapter;
+  readonly transport: ExternalToolDescriptor["transport"];
+}
+
 export class ToolRegistryExternalBridge {
+
+  private readonly bindings =
+    new Map<string, RegisteredExternalToolBinding>();
 
   constructor(
     private readonly registry: ToolRegistry,
@@ -34,6 +44,10 @@ export class ToolRegistryExternalBridge {
       descriptor,
     );
 
+    assertExternalToolAdapter(
+      adapter,
+    );
+
     if (
       adapter.transport !==
       descriptor.transport
@@ -43,12 +57,41 @@ export class ToolRegistryExternalBridge {
       );
     }
 
+    let clonedMetadata: Record<string, unknown> | undefined;
+    if (descriptor.metadata !== undefined) {
+      try {
+        clonedMetadata = structuredClone(
+          descriptor.metadata,
+        ) as Record<string, unknown>;
+      } catch {
+        throw new Error(
+          "[ENFORCEMENT:BLOCK] External tool descriptor metadata must be structured-cloneable.",
+        );
+      }
+    }
+
+    const boundDescriptor: ExternalToolDescriptor = Object.freeze({
+      id: descriptor.id,
+      name: descriptor.name,
+      transport: descriptor.transport,
+      workspaceId: descriptor.workspaceId,
+      ...(descriptor.endpoint !== undefined
+        ? { endpoint: descriptor.endpoint }
+        : {}),
+      ...(clonedMetadata !== undefined
+        ? { metadata: Object.freeze(clonedMetadata) }
+        : {}),
+    });
+
+    const boundTransport = adapter.transport;
+    const boundExecute = adapter.execute.bind(adapter);
+
     const runtimeTool: RuntimeTool = {
       name:
-        descriptor.id,
+        boundDescriptor.id,
 
       description:
-        descriptor.name,
+        boundDescriptor.name,
 
       execute:
         async (
@@ -74,7 +117,7 @@ export class ToolRegistryExternalBridge {
 
           if (
             request.toolId !==
-            descriptor.id
+            boundDescriptor.id
           ) {
             throw new Error(
               "[ENFORCEMENT:BLOCK] External tool identity mismatch.",
@@ -83,10 +126,28 @@ export class ToolRegistryExternalBridge {
 
           if (
             request.workspaceId !==
-            descriptor.workspaceId
+            boundDescriptor.workspaceId
           ) {
             throw new Error(
               "[ENFORCEMENT:BLOCK] External tool workspace mismatch.",
+            );
+          }
+
+          if (
+            request.transport !==
+            boundDescriptor.transport
+          ) {
+            throw new Error(
+              "[ENFORCEMENT:BLOCK] External tool transport mismatch.",
+            );
+          }
+
+          if (
+            adapter.transport !==
+            boundTransport
+          ) {
+            throw new Error(
+              "[ENFORCEMENT:BLOCK] External adapter transport does not match registered tool binding.",
             );
           }
 
@@ -100,8 +161,8 @@ export class ToolRegistryExternalBridge {
           }
 
           const result =
-            await adapter.execute(
-              descriptor,
+            await boundExecute(
+              boundDescriptor,
               {
                 ...request,
                 input,
@@ -109,7 +170,7 @@ export class ToolRegistryExternalBridge {
             );
 
           this.assertResult(
-            descriptor,
+            boundDescriptor,
             request,
             result,
           );
@@ -118,11 +179,21 @@ export class ToolRegistryExternalBridge {
         },
     };
 
-    this.registry.register(
-      runtimeTool,
+    const registered =
+      this.registry.register(
+        runtimeTool,
+      );
+
+    this.bindings.set(
+      boundDescriptor.id,
+      {
+        descriptor: boundDescriptor,
+        adapter,
+        transport: boundTransport,
+      },
     );
 
-    return runtimeTool;
+    return registered;
   }
 
   async execute(
@@ -136,6 +207,10 @@ export class ToolRegistryExternalBridge {
 
     assertExternalToolRequest(
       request,
+    );
+
+    assertExternalToolAdapter(
+      adapter,
     );
 
     if (
@@ -177,6 +252,51 @@ export class ToolRegistryExternalBridge {
     if (!this.registry.has(descriptor.id)) {
       throw new Error(
         `[ENFORCEMENT:BLOCK] Unknown or unregistered external tool: ${descriptor.id}`,
+      );
+    }
+
+    const binding =
+      this.bindings.get(descriptor.id);
+
+    if (!binding) {
+      throw new Error(
+        `[ENFORCEMENT:BLOCK] External tool is not registered through this bridge: ${descriptor.id}`,
+      );
+    }
+
+    if (
+      binding.adapter !== adapter ||
+      adapter.transport !== binding.transport
+    ) {
+      throw new Error(
+        "[ENFORCEMENT:BLOCK] External adapter does not match registered tool binding.",
+      );
+    }
+
+    if (
+      binding.descriptor.workspaceId !==
+      descriptor.workspaceId
+    ) {
+      throw new Error(
+        "[ENFORCEMENT:BLOCK] External tool workspace mismatch.",
+      );
+    }
+
+    if (
+      binding.descriptor.transport !==
+      descriptor.transport
+    ) {
+      throw new Error(
+        "[ENFORCEMENT:BLOCK] External tool transport mismatch.",
+      );
+    }
+
+    if (
+      binding.descriptor.name !== descriptor.name ||
+      binding.descriptor.endpoint !== descriptor.endpoint
+    ) {
+      throw new Error(
+        "[ENFORCEMENT:BLOCK] External tool descriptor does not match registered tool binding.",
       );
     }
 
@@ -229,6 +349,16 @@ export class ToolRegistryExternalBridge {
     result: ExternalToolExecutionResult,
   ): void {
     if (
+      !result ||
+      typeof result !== "object" ||
+      Array.isArray(result)
+    ) {
+      throw new Error(
+        "[ENFORCEMENT:BLOCK] External adapter returned an invalid execution result.",
+      );
+    }
+
+    if (
       result.toolId !==
       descriptor.id
     ) {
@@ -239,7 +369,9 @@ export class ToolRegistryExternalBridge {
 
     if (
       result.workspaceId !==
-      request.workspaceId
+      request.workspaceId ||
+      result.workspaceId !==
+      descriptor.workspaceId
     ) {
       throw new Error(
         "[ENFORCEMENT:BLOCK] External adapter returned mismatched workspace.",
@@ -257,7 +389,9 @@ export class ToolRegistryExternalBridge {
 
     if (
       result.transport !==
-      request.transport
+      request.transport ||
+      result.transport !==
+      descriptor.transport
     ) {
       throw new Error(
         "[ENFORCEMENT:BLOCK] External adapter returned mismatched transport.",

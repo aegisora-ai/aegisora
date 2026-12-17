@@ -1,4 +1,8 @@
 import {
+  randomUUID,
+} from "node:crypto";
+
+import {
   promises as fs,
 } from "node:fs";
 
@@ -14,9 +18,20 @@ import type {
 
 export class FileStore implements StorageAdapter {
 
+  private writeQueue: Promise<void> = Promise.resolve();
+
   constructor(
     private readonly filePath: string,
   ) {}
+
+  private enqueueWrite<R>(fn: () => Promise<R>): Promise<R> {
+    const next = this.writeQueue.then(fn, fn);
+    this.writeQueue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
 
   private async readRecords():
     Promise<StorageRecord[]> {
@@ -82,118 +97,128 @@ export class FileStore implements StorageAdapter {
       },
     );
 
-    await fs.writeFile(
-      this.filePath,
-      JSON.stringify(
-        records,
-        null,
-        2,
-      ),
-      "utf8",
-    );
+    const tmpPath = `${this.filePath}.${randomUUID()}.tmp`;
+    try {
+      await fs.writeFile(
+        tmpPath,
+        JSON.stringify(
+          records,
+          null,
+          2,
+        ),
+        "utf8",
+      );
+
+      await fs.rename(tmpPath, this.filePath);
+    } catch (error) {
+      await fs.unlink(tmpPath).catch(() => undefined);
+      throw error;
+    }
   }
 
   async save<T extends StorageRecord>(
     record: T,
   ): Promise<T> {
+    return this.enqueueWrite(async () => {
+      const records =
+        await this.readRecords();
 
-    const records =
-      await this.readRecords();
+      const index =
+        records.findIndex(
+          (item) =>
+            item.id === record.id,
+        );
 
-    const index =
-      records.findIndex(
-        (item) =>
-          item.id === record.id,
+      if (index >= 0) {
+        records[index] = record;
+      } else {
+        records.push(record);
+      }
+
+      await this.writeRecords(
+        records,
       );
 
-    if (index >= 0) {
-      records[index] = record;
-    } else {
-      records.push(record);
-    }
-
-    await this.writeRecords(
-      records,
-    );
-
-    return record;
+      return record;
+    });
   }
 
   async find<T extends StorageRecord>(
     query: StorageQuery,
   ): Promise<T | null> {
+    return this.enqueueWrite(async () => {
+      const records =
+        await this.readRecords();
 
-    const records =
-      await this.readRecords();
+      const result =
+        records.find(
+          (record) => {
 
-    const result =
-      records.find(
-        (record) => {
+            if (
+              query.id !== undefined &&
+              record.id !== query.id
+            ) {
+              return false;
+            }
 
-          if (
-            query.id !== undefined &&
-            record.id !== query.id
-          ) {
-            return false;
-          }
+            if (
+              query.agentId !== undefined &&
+              (!("agentId" in record) ||
+                record.agentId !== query.agentId)
+            ) {
+              return false;
+            }
 
-          if (
-            query.agentId !== undefined &&
-            ("agentId" in record) &&
-            record.agentId !== query.agentId
-          ) {
-            return false;
-          }
+            if (
+              query.requestId !== undefined &&
+              (!("requestId" in record) ||
+                record.requestId !== query.requestId)
+            ) {
+              return false;
+            }
 
-          if (
-            query.requestId !== undefined &&
-            ("requestId" in record) &&
-            record.requestId !== query.requestId
-          ) {
-            return false;
-          }
+            return true;
+          },
+        );
 
-          return true;
-        },
+      return (
+        (result as T) ??
+        null
       );
-
-    return (
-      (result as T) ??
-      null
-    );
+    });
   }
 
   async list<T extends StorageRecord>():
     Promise<T[]> {
-
-    return (
-      await this.readRecords()
-    ) as T[];
+    return this.enqueueWrite(async () =>
+      (await this.readRecords()) as T[],
+    );
   }
 
   async delete(
     id: string,
   ): Promise<boolean> {
+    return this.enqueueWrite(async () => {
+      const records =
+        await this.readRecords();
 
-    const records =
-      await this.readRecords();
+      const next =
+        records.filter(
+          (item) => item.id !== id,
+        );
 
-    const next =
-      records.filter(
-        (item) => item.id !== id,
+      if (
+        next.length ===
+        records.length
+      ) {
+        return false;
+      }
+
+      await this.writeRecords(
+        next,
       );
 
-    if (
-      next.length ===
-      records.length
-    ) {
-      return false;
-    }
-
-    await this.writeRecords(
-      next,
-    );
-
-    return true;
+      return true;
+    });
   }
 }
