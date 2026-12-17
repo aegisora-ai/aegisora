@@ -1,6 +1,6 @@
 {
   "name": "@aegisora/example-vercel-ai-sdk-tool-governance",
-  "version": "4.5.1",
+  "version": "5.0.0",
   "private": true,
   "description": "Runnable Vercel AI SDK tool example guarded by the Aegisora SDK.",
   "license": "MIT",

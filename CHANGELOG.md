@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [5.0.0] - Unreleased
+
+### Added
+
+- Canonical control plane: intent fingerprinting, tamper detection and decision precedence checks.
+- Runtime adapter for the canonical control plane.
+- Enterprise evidence lifecycle with immutable revisions and duplicate-finalization rejection.
+
 ## [Unreleased]
 
 ## [4.5.3] - 2026-11-18
