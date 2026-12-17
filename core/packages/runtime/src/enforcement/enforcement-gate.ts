@@ -2509,10 +2509,7 @@ private authorityExecutionWorkspaceResolver?: (
         action: request.action,
         resourceType: request.resourceType,
 
-        resource:
-          typeof metadata.resource === "string"
-            ? metadata.resource
-            : request.tool,
+        resource: request.tool,
 
         decision: result.decision,
         riskScore: result.riskScore,
