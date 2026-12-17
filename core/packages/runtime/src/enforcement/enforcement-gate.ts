@@ -9,6 +9,12 @@ import type { EnterpriseAuditRuntimeConfig } from "./enterprise-audit-bridge";
 import { RuntimeContext } from "../context/runtime-context";
 import type { RuntimeEvent } from "../events";
 import { ContinuitySealEngine } from "@aegisora/core";
+import {
+  CanonicalExecutionControlPlaneRuntime,
+} from "./canonical-control-plane-runtime";
+import type {
+  CanonicalRuntimeControlPlaneConfig,
+} from "./canonical-control-plane-runtime";
 import type {
   ContinuitySeal,
   ContinuitySealVerification,
@@ -57,6 +63,14 @@ import type {
 
 interface TrustedEnforcementResultBinding {
   readonly result: EnforcementResult;
+
+  readonly requestSnapshot: {
+    readonly agentId: string;
+    readonly action: string;
+    readonly resourceType: string;
+    readonly tool?: string;
+  };
+
   readonly metadataSnapshot: Record<string, unknown>;
 }
 
@@ -65,6 +79,9 @@ export class EnforcementGate {
   private readonly trustedEnforcementResultBindings =
     new WeakMap<EnforcementResult, TrustedEnforcementResultBinding>();
 
+  private readonly finalizedExecutionResults =
+    new WeakSet<EnforcementResult>();
+
     private readonly enterpriseEntitlementLocks = new Map<string, Promise<void>>();
 
 private readonly context: RuntimeContext;
@@ -72,6 +89,9 @@ private readonly permissions: PermissionEngine;
 private readonly approvals: ApprovalEngine;
 
   private readonly continuitySealEngine = new ContinuitySealEngine();
+
+  private canonicalExecutionControlPlane?: CanonicalExecutionControlPlaneRuntime;
+  private canonicalExecutionControlPlaneRequired = false;
 
   private enterpriseApprovalConfig?:
     EnterpriseApprovalRuntimeConfig;
@@ -497,9 +517,31 @@ private authorityExecutionWorkspaceResolver?: (
     ApprovalEngine {
     return this.approvals;
   }
+  /**
+   * Bind the 5.0 canonical control plane to trusted enterprise governance.
+   * Once configured, every eligible ALLOW path must pass this decision.
+   */
+  configureCanonicalExecutionControlPlane(
+    config: CanonicalRuntimeControlPlaneConfig,
+  ): void {
+    if (this.canonicalExecutionControlPlane) {
+      throw new Error("Canonical execution control plane is immutable after initialization.");
+    }
+    this.canonicalExecutionControlPlane =
+      new CanonicalExecutionControlPlaneRuntime(config);
+    this.canonicalExecutionControlPlaneRequired = true;
+  }
+
+  /** A production bootstrap may require 5.0 governance before configuring it. */
+  requireCanonicalExecutionControlPlane(): void {
+    this.canonicalExecutionControlPlaneRequired = true;
+  }
   async enforce(
     request: EnforcementRequest,
   ): Promise<EnforcementResult> {
+
+    const requestId =
+      randomUUID();
 
     const traceId =
       crypto.randomUUID();
@@ -518,6 +560,7 @@ private authorityExecutionWorkspaceResolver?: (
 
     const metadata: Record<string, unknown> = {
       ...(request.metadata ?? {}),
+      requestId,
       action: request.action,
       canonicalTool: request.tool,
       correlationId,
@@ -1462,6 +1505,104 @@ private authorityExecutionWorkspaceResolver?: (
       }
     }
 
+    if (this.canonicalExecutionControlPlaneRequired && !this.canonicalExecutionControlPlane) {
+      const reason = "Canonical 5.0 control plane is required but no trusted governance resolver is configured.";
+      metadata.canonicalControlPlane = {
+        decision: "BLOCK",
+        reasonCode: "INVALID_GOVERNANCE_DATA",
+        reason,
+      };
+      return this.complete(
+        request,
+        metadata,
+        {
+          decision: "BLOCK",
+          reason,
+          riskScore: 100,
+          threats,
+          permission: permission.action,
+          policy: "block",
+          security: "allow",
+        },
+        "prevented",
+        "not_attempted",
+      );
+    }
+
+    if (this.canonicalExecutionControlPlane) {
+      let canonicalDecision: Awaited<ReturnType<CanonicalExecutionControlPlaneRuntime["evaluate"]>>;
+      try {
+        canonicalDecision = await this.canonicalExecutionControlPlane.evaluate({
+          request,
+          requestId,
+          executionId: String(metadata.executionId),
+          traceId: String(metadata.traceId),
+          decisionId: String(metadata.decisionId),
+          runtimeRiskScore: riskScore,
+          runtimeThreats: threats,
+          continuitySeal: metadata.continuitySeal as ContinuitySeal | undefined,
+        });
+      } catch (error) {
+        const reason = error instanceof Error
+          ? error.message
+          : "Canonical 5.0 governance evaluation failed closed.";
+        metadata.canonicalControlPlane = {
+          decision: "BLOCK",
+          reasonCode: "INVALID_GOVERNANCE_DATA",
+          reason,
+        };
+        return this.complete(
+          request,
+          metadata,
+          {
+            decision: "BLOCK",
+            reason: `[CANONICAL_CONTROL_PLANE:BLOCK] ${reason}`,
+            riskScore: 100,
+            threats,
+            permission: permission.action,
+            policy: "block",
+            security: "allow",
+          },
+          "prevented",
+          "not_attempted",
+        );
+      }
+
+      metadata.canonicalControlPlane = {
+        requestId: canonicalDecision.requestId,
+        executionId: canonicalDecision.executionId,
+        traceId: canonicalDecision.traceId,
+        decisionId: canonicalDecision.decisionId,
+        intentHash: canonicalDecision.intentHash,
+        decision: canonicalDecision.decision,
+        reasonCode: canonicalDecision.reasonCode,
+        reason: canonicalDecision.reason,
+        riskAssessmentId: canonicalDecision.riskAssessmentId,
+        policyId: canonicalDecision.policyId,
+        policyVersionId: canonicalDecision.policyVersionId,
+        authoritySnapshotId: canonicalDecision.authoritySnapshotId,
+        decidedAt: canonicalDecision.decidedAt,
+      };
+
+      if (canonicalDecision.decision !== "ALLOW") {
+        const escalated = canonicalDecision.decision === "ESCALATE";
+        return this.complete(
+          request,
+          metadata,
+          {
+            decision: canonicalDecision.decision,
+            reason: `[CANONICAL_CONTROL_PLANE:${canonicalDecision.reasonCode}] ${canonicalDecision.reason}`,
+            riskScore: escalated ? Math.max(riskScore, 50) : 100,
+            threats,
+            permission: permission.action,
+            policy: escalated ? "escalate" : "block",
+            security: "allow",
+          },
+          escalated ? "escalated" : "prevented",
+          "not_attempted",
+        );
+      }
+    }
     if (
       permission.action === "review" &&
       !approvalResume
@@ -2206,6 +2347,240 @@ private authorityExecutionWorkspaceResolver?: (
     }
   }
 
+  /**
+   * Finalize a canonical ALLOW after the protected execution boundary.
+   * Only the exact EnforcementResult object issued by this gate is trusted.
+   */
+  public finalizeExecution(
+    result: EnforcementResult,
+    update: {
+      enforcementStatus: "executed" | "prevented";
+      executionOutcome: "succeeded" | "failed" | "not_attempted";
+      metadata?: Record<string, unknown>;
+    },
+  ): boolean {
+    const binding =
+      this.trustedEnforcementResultBindings.get(result);
+
+    if (!binding) {
+      throw new Error(
+        "Execution finalization rejected: untrusted enforcement result.",
+      );
+    }
+
+    if (
+      binding.result.decisionId !== result.decisionId ||
+      binding.result.executionId !== result.executionId ||
+      binding.result.traceId !== result.traceId ||
+      binding.result.evidenceId !== result.evidenceId
+    ) {
+      throw new Error(
+        "Execution finalization rejected: canonical identity mismatch.",
+      );
+    }
+
+    if (String(result.decision).toUpperCase() !== "ALLOW") {
+      throw new Error(
+        "Execution finalization is restricted to canonical ALLOW decisions.",
+      );
+    }
+
+    if (this.finalizedExecutionResults.has(result)) {
+      throw new Error(
+        "Execution finalization rejected: result was already finalized.",
+      );
+    }
+
+    if (
+      update.enforcementStatus === "executed" &&
+      update.executionOutcome === "not_attempted"
+    ) {
+      throw new Error(
+        "Executed lifecycle requires a succeeded or failed outcome.",
+      );
+    }
+
+    if (
+      update.enforcementStatus === "prevented" &&
+      update.executionOutcome !== "not_attempted"
+    ) {
+      throw new Error(
+        "Prevented lifecycle must have not_attempted outcome.",
+      );
+    }
+
+    const finalized =
+      this.context.decisionStore.finalize(
+        result.decisionId,
+        {
+          enforcementStatus: update.enforcementStatus,
+          executionOutcome: update.executionOutcome,
+          metadata: update.metadata,
+        },
+      );
+
+    if (!finalized) {
+      throw new Error(
+        "Canonical execution evidence could not be finalized.",
+      );
+    }
+
+    const finalizedBinding: TrustedEnforcementResultBinding = {
+      result: {
+        ...binding.result,
+        enforcementStatus: update.enforcementStatus,
+        executionOutcome: update.executionOutcome,
+      },
+
+      requestSnapshot:
+        binding.requestSnapshot,
+
+      metadataSnapshot: {
+        ...binding.metadataSnapshot,
+        ...(update.metadata ?? {}),
+      },
+    };
+
+    this.trustedEnforcementResultBindings.set(
+      result,
+      finalizedBinding,
+    );
+
+    this.finalizedExecutionResults.add(result);
+
+    const synchronization =
+      this.recordEnterpriseExecutionFinalization(
+        finalizedBinding,
+      );
+
+    if (Object.keys(synchronization).length > 0) {
+      const synchronizationMetadata = {
+        enterpriseSynchronization:
+          synchronization,
+      };
+
+      this.context.decisionStore.finalize(
+        result.decisionId,
+        {
+          enforcementStatus: update.enforcementStatus,
+          executionOutcome: update.executionOutcome,
+          metadata: synchronizationMetadata,
+        },
+      );
+
+      this.trustedEnforcementResultBindings.set(
+        result,
+        {
+          ...finalizedBinding,
+          metadataSnapshot: {
+            ...finalizedBinding.metadataSnapshot,
+            ...synchronizationMetadata,
+          },
+        },
+      );
+    }
+
+    return true;
+  }
+
+  private recordEnterpriseExecutionFinalization(
+    binding: TrustedEnforcementResultBinding,
+  ): Record<string, string> {
+
+    const result = binding.result;
+    const request = binding.requestSnapshot;
+    const metadata = binding.metadataSnapshot;
+
+    const synchronization: Record<string, string> = {};
+
+    if (this.enterpriseEvidenceBridge) {
+      try {
+        this.enterpriseEvidenceBridge.finalize({
+          evidenceId: result.evidenceId,
+          traceId: result.traceId,
+          decisionId: result.decisionId,
+          executionId: result.executionId,
+          agentId: request.agentId,
+          enforcementStatus: result.enforcementStatus as "executed" | "prevented",
+          executionOutcome: result.executionOutcome,
+          metadata: {
+            ...metadata,
+            lifecycleEvent: "execution-finalization",
+          },
+        });
+
+        synchronization.evidence = "synchronized";
+      }
+      catch (error) {
+        synchronization.evidence = "failed";
+        synchronization.evidenceError =
+          error instanceof Error
+            ? error.name
+            : "UnknownError";
+      }
+    }
+
+    if (this.enterpriseAuditBridge) {
+      const auditId = randomUUID();
+
+      try {
+        this.enterpriseAuditBridge.record({
+          auditId,
+
+          traceId: result.traceId,
+          decisionId: result.decisionId,
+          executionId: result.executionId,
+          evidenceId: result.evidenceId,
+
+          agentId: request.agentId,
+
+          ...(typeof metadata.actorId === "string"
+            ? { actorId: metadata.actorId }
+            : {}),
+
+          action: request.action,
+          resourceType: request.resourceType,
+
+          resource:
+            typeof metadata.resource === "string"
+              ? metadata.resource
+              : request.tool ?? request.action,
+
+          decision: result.decision,
+          riskScore: result.riskScore,
+
+          enforcementStatus:
+            result.enforcementStatus,
+
+          eventType:
+            result.enforcementStatus === "executed"
+              ? "execution"
+              : "incident",
+
+          reason: result.reason,
+
+          metadata: {
+            ...metadata,
+            lifecycleEvent: "execution-finalization",
+            executionOutcome: result.executionOutcome,
+            auditId,
+          },
+        });
+
+        synchronization.audit = "synchronized";
+      }
+      catch (error) {
+        synchronization.audit = "failed";
+        synchronization.auditError =
+          error instanceof Error
+            ? error.name
+            : "UnknownError";
+      }
+    }
+
+    return synchronization;
+  }
+
   private async complete(
     request: EnforcementRequest,
     metadata: Record<string, unknown>,
@@ -2258,6 +2633,17 @@ private authorityExecutionWorkspaceResolver?: (
     try {
       trustedBinding = {
         result: structuredClone(result),
+
+        requestSnapshot: {
+          agentId: request.agentId,
+          action: request.action,
+          resourceType: request.resourceType,
+
+          ...(request.tool !== undefined
+            ? { tool: request.tool }
+            : {}),
+        },
+
         metadataSnapshot: structuredClone(metadata),
       };
     } catch {
@@ -2500,6 +2886,9 @@ private authorityExecutionWorkspaceResolver?: (
 
         enforcementStatus:
           result.enforcementStatus,
+
+        executionOutcome:
+          result.executionOutcome,
 
         resourceType:
           request.resourceType,

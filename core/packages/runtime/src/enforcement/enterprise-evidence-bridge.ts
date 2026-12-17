@@ -1,11 +1,32 @@
-﻿import type {
+import type {
   CreateEnterpriseEvidenceInput,
   EnterpriseEvidenceRecord,
 } from "@aegisora/core";
 
+export interface EnterpriseEvidenceRuntimeFinalizationInput {
+  readonly evidenceId: string;
+  readonly traceId: string;
+  readonly decisionId: string;
+  readonly executionId: string;
+  readonly agentId: string;
+  readonly enforcementStatus: "executed" | "prevented";
+  readonly executionOutcome: "succeeded" | "failed" | "not_attempted";
+  readonly metadata?: Record<string, unknown>;
+}
+
+type EnterpriseEvidenceWriterFinalizationInput =
+  EnterpriseEvidenceRuntimeFinalizationInput & {
+    readonly workspaceId: string;
+    readonly finalizedAt: string;
+  };
+
 export interface EnterpriseEvidenceWriter {
   create(
     input: CreateEnterpriseEvidenceInput,
+  ): EnterpriseEvidenceRecord;
+
+  finalize?(
+    input: EnterpriseEvidenceWriterFinalizationInput,
   ): EnterpriseEvidenceRecord;
 }
 
@@ -32,6 +53,10 @@ export interface EnterpriseEvidenceRuntimeInput {
     | "executed"
     | "prevented"
     | "escalated";
+  readonly executionOutcome?:
+    | "not_attempted"
+    | "succeeded"
+    | "failed";
   readonly resourceType: string;
   readonly action: string;
   readonly tool?: string;
@@ -58,6 +83,12 @@ export class EnterpriseEvidenceRuntimeBridge {
 
     this.writer =
       config.writer;
+
+    if (typeof this.writer.finalize !== "function") {
+      throw new Error(
+        "Enterprise evidence writer must support immutable execution finalization.",
+      );
+    }
   }
 
   record(
@@ -113,6 +144,9 @@ export class EnterpriseEvidenceRuntimeBridge {
       enforcementStatus:
         input.enforcementStatus,
 
+      executionOutcome:
+        input.executionOutcome ?? "not_attempted",
+
       resourceType:
         input.resourceType,
 
@@ -135,5 +169,32 @@ export class EnterpriseEvidenceRuntimeBridge {
           this.workspaceId,
       },
     });
+  }
+
+  finalize(
+    input: EnterpriseEvidenceRuntimeFinalizationInput,
+  ): EnterpriseEvidenceRecord {
+
+    const finalize =
+      this.writer.finalize;
+
+    if (typeof finalize !== "function") {
+      throw new Error(
+        "Enterprise evidence writer does not support finalization.",
+      );
+    }
+
+    return finalize.call(
+      this.writer,
+      {
+        ...input,
+
+        workspaceId:
+          this.workspaceId,
+
+        finalizedAt:
+          new Date().toISOString(),
+      },
+    );
   }
 }

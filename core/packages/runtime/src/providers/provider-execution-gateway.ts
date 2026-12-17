@@ -370,6 +370,18 @@ export class ProviderExecutionGateway {
         );
 
       if (!authority.allowed) {
+        this.enforcement.finalizeExecution(enforcement, {
+          enforcementStatus: "prevented",
+          executionOutcome: "not_attempted",
+          metadata: {
+            executionFinalization: {
+              phase: "authority-boundary",
+              outcome: "prevented",
+              finalizedAt: new Date().toISOString(),
+            },
+          },
+        });
+
         throw new Error(
           `[AUTHORITY:${authority.decision}] ${authority.reason}`,
         );
@@ -451,15 +463,35 @@ export class ProviderExecutionGateway {
         undefined,
     };
 
-    const provider =
-      this.routerCapabilityOwned
-        ? this.router.resolve(
-            providerName,
-            this.providerExecutionToken,
-          )
-        : this.router.resolve(
-            providerName,
-          );
+    const provider = (() => {
+      try {
+        return this.routerCapabilityOwned
+          ? this.router.resolve(
+              providerName,
+              this.providerExecutionToken,
+            )
+          : this.router.resolve(
+              providerName,
+            );
+      } catch (error) {
+        this.enforcement.finalizeExecution(enforcement, {
+          enforcementStatus: "prevented",
+          executionOutcome: "not_attempted",
+          metadata: {
+            executionFinalization: {
+              phase: "provider-resolution",
+              outcome: "prevented",
+              errorName: error instanceof Error
+                ? error.name
+                : "UnknownError",
+              finalizedAt: new Date().toISOString(),
+            },
+          },
+        });
+
+        throw error;
+      }
+    })();
 
     const providerRequest:
       ProviderRequest = {
@@ -502,6 +534,18 @@ export class ProviderExecutionGateway {
           );
 
       if (!continuityVerification.valid) {
+        this.enforcement.finalizeExecution(enforcement, {
+          enforcementStatus: "prevented",
+          executionOutcome: "not_attempted",
+          metadata: {
+            executionFinalization: {
+              phase: "continuity-verification",
+              outcome: "prevented",
+              finalizedAt: new Date().toISOString(),
+            },
+          },
+        });
+
         throw new Error(
           `[CONTINUITY_SEAL:BLOCK] ${continuityVerification.reason}`,
         );
@@ -621,12 +665,43 @@ export class ProviderExecutionGateway {
       providerContext.finishedAt =
         new Date();
 
+      this.enforcement.finalizeExecution(enforcement, {
+        enforcementStatus: "executed",
+        executionOutcome: "succeeded",
+        metadata: {
+          executionFinalization: {
+            phase: "provider-execution",
+            outcome: "succeeded",
+            provider: providerName,
+            model,
+            finalizedAt: new Date().toISOString(),
+          },
+        },
+      });
+
       return response;
 
     } catch (error) {
 
       providerContext.finishedAt =
         new Date();
+
+      this.enforcement.finalizeExecution(enforcement, {
+        enforcementStatus: "executed",
+        executionOutcome: "failed",
+        metadata: {
+          executionFinalization: {
+            phase: "provider-execution",
+            outcome: "failed",
+            provider: providerName,
+            model,
+            errorName: error instanceof Error
+              ? error.name
+              : "UnknownError",
+            finalizedAt: new Date().toISOString(),
+          },
+        },
+      });
 
       throw error;
     }
@@ -672,6 +747,17 @@ export class ProviderExecutionGateway {
     return this.approvalEngine;
   }
 
+  /** Configure the same canonical 5.0 control plane used by EnforcementGate. */
+  configureCanonicalExecutionControlPlane(
+    config: import("../enforcement/canonical-control-plane-runtime").CanonicalRuntimeControlPlaneConfig,
+  ): void {
+    this.enforcement.configureCanonicalExecutionControlPlane(config);
+  }
+
+  /** Fail closed on all provider requests until canonical 5.0 governance is configured. */
+  requireCanonicalExecutionControlPlane(): void {
+    this.enforcement.requireCanonicalExecutionControlPlane();
+  }
   configureEnterpriseApproval(
     config: EnterpriseApprovalRuntimeConfig,
   ): void {

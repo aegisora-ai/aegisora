@@ -1,4 +1,4 @@
-﻿import assert from "node:assert/strict";
+import assert from "node:assert/strict";
 
 import {
   EnterpriseEvidenceLedger,
@@ -226,12 +226,12 @@ async function main(): Promise<void> {
 
   assert.equal(
     runtimeEvidenceRecord.enforcementStatus,
-    "not_executed",
+    "executed",
   );
 
   assert.equal(
     runtimeEvidenceRecord.executionOutcome,
-    "not_attempted",
+    "succeeded",
   );
 
   assertUuid(
@@ -305,7 +305,18 @@ async function main(): Promise<void> {
 
   assert.equal(
     enterpriseAllow.enforcementStatus,
-    "not_executed",
+    "executed",
+  );
+
+  assert.equal(
+    enterpriseAllow.executionOutcome,
+    "succeeded",
+  );
+
+  assert.equal(
+    enterpriseAllow.revision,
+    2,
+    "Finalized enterprise evidence must be revision 2",
   );
 
   assert.equal(
@@ -326,6 +337,43 @@ async function main(): Promise<void> {
   assert.ok(
     Object.isFrozen(enterpriseAllow),
     "Enterprise evidence record must be immutable",
+  );
+
+  const enterpriseAllowHistory =
+    ledger.listHistoryForWorkspace(workspaceA).filter(
+      (record) =>
+        record.evidenceId === runtimeEvidenceRecord.evidenceId,
+    );
+
+  assert.equal(
+    enterpriseAllowHistory.length,
+    2,
+    "Evidence history must preserve both immutable revisions",
+  );
+
+  assert.deepEqual(
+    enterpriseAllowHistory.map((record) => record.revision),
+    [1, 2],
+  );
+
+  assert.equal(
+    enterpriseAllowHistory[0].enforcementStatus,
+    "not_executed",
+  );
+
+  assert.equal(
+    enterpriseAllowHistory[0].executionOutcome,
+    "not_attempted",
+  );
+
+  assert.equal(
+    enterpriseAllowHistory[1].enforcementStatus,
+    "executed",
+  );
+
+  assert.equal(
+    enterpriseAllowHistory[1].executionOutcome,
+    "succeeded",
   );
 
   console.log(

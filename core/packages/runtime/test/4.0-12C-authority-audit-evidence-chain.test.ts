@@ -153,12 +153,7 @@ function createFixture() {
     workspaceId:
       "workspace-audit-chain",
 
-    writer: {
-      create: (input) =>
-        evidenceLedger.create(
-          input,
-        ),
-    },
+    writer: evidenceLedger,
   });
 
   gateway.configureAuthorityAwareExecutionFromRuntimeContext();
