@@ -57,6 +57,18 @@ pnpm --filter @aegisora/example-langgraph-agent-governance test
 
 Each claim, the test behind it and the command to reproduce it are listed in the [evidence index](./docs/evidence/README.md).
 
+## Canonical control plane (5.0, opt-in)
+
+An additional governance check for eligible ALLOW decisions. It is **off by default**.
+
+- Fingerprints the execution intent and detects changes to it.
+- Does not let a BLOCK or ESCALATE result be downgraded.
+- Finalizes enterprise evidence as a new immutable revision and rejects duplicate finalization.
+
+Enable it with `configureCanonicalExecutionControlPlane()`. See the [runtime tests](core/packages/runtime/test/5.0-02-canonical-control-plane-runtime.test.ts) for a working configuration.
+
+Upgrading from 4.5? Read the breaking changes in the [changelog](CHANGELOG.md).
+
 ## Connect: governed Gmail (4.5)
 
 Connect lets an agent use a real tool under the execution boundary. Search and read run without approval. Sending requires approval from a named human, and an approval resumes exactly one request. There is no delete capability. See the [adoption guide](./docs/adoption-guide.md) and [launch readiness](./docs/launch-readiness.md) for what is verified and what is not.
