@@ -11,3 +11,5 @@ export type {
 } from "./types";
 
 export * from "./enterprise-entitlement-bridge";
+
+export * from "./canonical-control-plane-runtime";

@@ -1,4 +1,4 @@
-﻿export type EnterpriseEvidenceDecision =
+export type EnterpriseEvidenceDecision =
   | "ALLOW"
   | "BLOCK"
   | "ESCALATE";
@@ -21,6 +21,9 @@ export interface EnterpriseEvidenceRecord {
   readonly riskScore: number;
   readonly finalDecision: EnterpriseEvidenceDecision;
   readonly enforcementStatus: EnterpriseEvidenceEnforcementStatus;
+  readonly executionOutcome?: "not_attempted" | "succeeded" | "failed";
+  readonly revision?: number;
+  readonly finalizedAt?: string;
   readonly resourceType: string;
   readonly action: string;
   readonly tool?: string;
@@ -41,6 +44,7 @@ export interface CreateEnterpriseEvidenceInput {
   riskScore: number;
   finalDecision: EnterpriseEvidenceDecision;
   enforcementStatus: EnterpriseEvidenceEnforcementStatus;
+  executionOutcome?: "not_attempted" | "succeeded" | "failed";
   resourceType: string;
   action: string;
   tool?: string;

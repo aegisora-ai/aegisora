@@ -143,7 +143,7 @@ function runBridgeIntegrityTests() {
       create: (input) => {
         capturedEvidence = input as unknown as Record<string, unknown>;
         return input as never;
-      },
+      }, finalize: () => { throw new Error("finalize is not used by this test"); },
     },
   });
 

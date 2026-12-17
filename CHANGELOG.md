@@ -6,6 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [5.0.0] - 2026-12-17
+
+### Breaking changes
+
+- Custom enterprise evidence writers must implement `finalize()`.
+- Tools missing from the workspace allowlist are now blocked instead of escalated.
+- Evidence `resource` is taken from the tool name; `metadata.resource` no longer overrides it.
+
+### Security
+
+- Fail closed on policy BLOCK, unrecognised control plane results, expired task contracts and invalid risk thresholds.
+
+### Notes
+
+- The canonical control plane is opt-in. Enable it with `configureCanonicalExecutionControlPlane()`.
+
+### Added
+
+- Canonical control plane: intent fingerprinting, tamper detection and decision precedence checks.
+- Runtime adapter for the canonical control plane.
+- Enterprise evidence lifecycle with immutable revisions and duplicate-finalization rejection.
+
 ## [Unreleased]
 
 ## [4.5.3] - 2026-11-18

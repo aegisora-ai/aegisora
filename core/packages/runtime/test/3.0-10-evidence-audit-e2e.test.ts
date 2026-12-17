@@ -1,4 +1,4 @@
-﻿import assert from "node:assert/strict";
+import assert from "node:assert/strict";
 
 import {
   ProviderExecutionGateway,
@@ -326,12 +326,12 @@ async function main(): Promise<void> {
 
   assert.equal(
     evidence.enforcementStatus,
-    "not_executed",
+    "executed",
   );
 
   assert.equal(
     evidence.executionOutcome,
-    "not_attempted",
+    "succeeded",
   );
 
   assert.equal(
