@@ -14,6 +14,8 @@ Flow:
       |
       +--> validate request
       |
+      +--> check per-tenant rate limit
+      |
       +--> resolve tenant policy
       |
       +--> authorize tool
@@ -28,10 +30,19 @@ The engine NEVER executes a tool.
 
 The engine is intentionally independent from FastAPI so that the same
 contract can later be implemented by the Go Data Plane / Sidecar.
+
+Rate limiting config (read on every call):
+
+    AEGISORA_RATE_LIMIT_MAX        max calls per window per tenant
+                                   (default 100, 0 = disabled)
+    AEGISORA_RATE_LIMIT_WINDOW_MS  window size in ms (default 60000)
 """
 
 from __future__ import annotations
 
+import os
+import time
+from collections import OrderedDict, deque
 from dataclasses import asdict, dataclass
 from typing import Any, Mapping, Protocol
 from uuid import uuid4
@@ -39,6 +50,67 @@ from uuid import uuid4
 
 ALLOW = "ALLOW"
 BLOCK = "BLOCK"
+
+DEFAULT_RATE_LIMIT_MAX = 100
+DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000
+MAX_TRACKED_RATE_LIMIT_KEYS = 10_000
+
+
+def _read_non_negative_int(name: str, fallback: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None:
+        return fallback
+    raw = raw.strip()
+    if not raw or not (raw.isascii() and raw.isdigit()):
+        return fallback
+    return int(raw)
+
+
+class SlidingWindowRateLimiter:
+    """
+    In-memory sliding-window limiter keyed by tenant id.
+
+    Counters live per InterceptorEngine instance and reset on restart.
+    """
+
+    def __init__(
+        self,
+        max_tracked_keys: int = MAX_TRACKED_RATE_LIMIT_KEYS,
+    ) -> None:
+        self._hits: OrderedDict[str, deque[float]] = OrderedDict()
+        self._max_tracked_keys = max_tracked_keys
+
+    def check(
+        self,
+        key: str,
+        limit: int,
+        window_ms: int,
+        now: float,
+    ) -> bool:
+        if limit <= 0:
+            return True
+
+        window = window_ms / 1000.0
+        cutoff = now - window
+
+        hits = self._hits.get(key)
+        if hits is None:
+            hits = deque()
+            self._hits[key] = hits
+        else:
+            self._hits.move_to_end(key)
+
+        while hits and hits[0] <= cutoff:
+            hits.popleft()
+
+        if len(hits) >= limit:
+            return False
+
+        hits.append(now)
+        while len(self._hits) > self._max_tracked_keys:
+            self._hits.popitem(last=False)
+
+        return True
 
 
 @dataclass(frozen=True)
@@ -178,9 +250,44 @@ class InterceptorEngine:
     def __init__(
         self,
         policy_store: PolicyStore | None = None,
+        rate_limiter: SlidingWindowRateLimiter | None = None,
     ) -> None:
 
         self.policy_store = policy_store or InMemoryPolicyStore()
+        self.rate_limiter = rate_limiter or SlidingWindowRateLimiter()
+
+    def _rate_limit_reason(self, tenant_id: str) -> str | None:
+
+        limit = _read_non_negative_int(
+            "AEGISORA_RATE_LIMIT_MAX",
+            DEFAULT_RATE_LIMIT_MAX,
+        )
+
+        if limit <= 0:
+            return None
+
+        window_ms = (
+            _read_non_negative_int(
+                "AEGISORA_RATE_LIMIT_WINDOW_MS",
+                DEFAULT_RATE_LIMIT_WINDOW_MS,
+            )
+            or DEFAULT_RATE_LIMIT_WINDOW_MS
+        )
+
+        allowed = self.rate_limiter.check(
+            tenant_id,
+            limit,
+            window_ms,
+            time.monotonic(),
+        )
+
+        if allowed:
+            return None
+
+        return (
+            "Rate limit exceeded: more than "
+            f"{limit} calls per {window_ms / 1000:g}s for this tenant."
+        )
 
     def intercept(
         self,
@@ -229,6 +336,19 @@ class InterceptorEngine:
         assert tenant_id is not None
         assert tool is not None
         assert action is not None
+
+        rate_limit_reason = self._rate_limit_reason(tenant_id)
+
+        if rate_limit_reason is not None:
+
+            return self._block(
+                tenant_id=tenant_id,
+                tool=tool,
+                action=action,
+                request_id=request_id,
+                reason=rate_limit_reason,
+                correlation_id=correlation_id,
+            )
 
         policy = self.policy_store.get_tenant_policy(
             tenant_id
@@ -354,5 +474,6 @@ __all__ = [
     "InterceptorEngine",
     "InterceptionDecision",
     "PolicyStore",
+    "SlidingWindowRateLimiter",
     "TenantPolicy",
 ]

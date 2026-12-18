@@ -1,4 +1,6 @@
 import asyncio
+import os
+from unittest.mock import patch
 
 import httpx
 
@@ -119,6 +121,45 @@ async def run_tests() -> None:
         assert invalid.status_code == 422, invalid.text
 
         print("PASS: invalid payload -> 422")
+
+        # ----------------------------------------------------
+        # RATE LIMIT
+        # ----------------------------------------------------
+
+        with patch.dict(os.environ, {"AEGISORA_RATE_LIMIT_MAX": "2"}):
+            allowed = await client.post(
+                "/intercept",
+                json={
+                    "tenant_id": "tenant-demo",
+                    "tool": "search",
+                    "action": "execute",
+                    "request_id": "http-limit-001",
+                },
+            )
+
+            limited = await client.post(
+                "/intercept",
+                json={
+                    "tenant_id": "tenant-demo",
+                    "tool": "search",
+                    "action": "execute",
+                    "request_id": "http-limit-002",
+                },
+            )
+
+        assert allowed.status_code == 200, allowed.text
+        assert allowed.json()["decision"] == "ALLOW"
+
+        assert limited.status_code == 200, limited.text
+
+        limited_body = limited.json()
+
+        assert limited_body["decision"] == "BLOCK"
+        assert limited_body["allowed"] is False
+        assert limited_body["route"] is None
+        assert "Rate limit exceeded" in limited_body["reason"]
+
+        print("PASS: POST /intercept -> rate limit BLOCK")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,35 @@
-from interceptor import ALLOW, BLOCK, InterceptorEngine
+import os
+from unittest.mock import patch
+
+from interceptor import (
+    ALLOW,
+    BLOCK,
+    InterceptorEngine,
+    SlidingWindowRateLimiter,
+)
+
+
+def _rate_limit_env(max_calls: str, window_ms: str = "60000"):
+    return patch.dict(
+        os.environ,
+        {
+            "AEGISORA_RATE_LIMIT_MAX": max_calls,
+            "AEGISORA_RATE_LIMIT_WINDOW_MS": window_ms,
+        },
+    )
+
+
+def _search(
+    engine: InterceptorEngine,
+    tenant_id: str = "tenant-demo",
+):
+    return engine.intercept(
+        {
+            "tenant_id": tenant_id,
+            "tool": "search",
+            "action": "execute",
+        }
+    )
 
 
 def test_allowed_tool() -> None:
@@ -77,10 +108,140 @@ def test_missing_identity() -> None:
     assert "tenant_id" in result.reason
 
 
+def test_rate_limit_blocks_after_limit() -> None:
+
+    engine = InterceptorEngine()
+
+    with _rate_limit_env("2"):
+        decisions = [_search(engine) for _ in range(3)]
+
+    assert decisions[0].decision == ALLOW
+    assert decisions[1].decision == ALLOW
+    assert decisions[2].decision == BLOCK
+    assert decisions[2].allowed is False
+    assert decisions[2].route is None
+    assert "Rate limit exceeded" in decisions[2].reason
+
+
+def test_rate_limit_window_resets() -> None:
+
+    engine = InterceptorEngine()
+
+    with _rate_limit_env("1", "1000"), patch(
+        "interceptor.time.monotonic",
+        side_effect=[100.0, 100.5, 101.1],
+    ):
+        first = _search(engine)
+        blocked = _search(engine)
+        after_window = _search(engine)
+
+    assert first.decision == ALLOW
+    assert blocked.decision == BLOCK
+    assert "Rate limit exceeded" in blocked.reason
+    assert after_window.decision == ALLOW
+
+
+def test_rate_limit_is_per_tenant() -> None:
+
+    engine = InterceptorEngine()
+
+    with _rate_limit_env("1"):
+        first = _search(engine, "tenant-demo")
+        blocked = _search(engine, "tenant-demo")
+        other = _search(engine, "tenant-restricted")
+        unknown = _search(engine, "tenant-unknown")
+
+    assert first.decision == ALLOW
+    assert blocked.decision == BLOCK
+    assert "Rate limit exceeded" in blocked.reason
+    assert other.decision == ALLOW
+    assert unknown.decision == BLOCK
+    assert "not registered" in unknown.reason
+
+
+def test_invalid_request_does_not_consume_quota() -> None:
+
+    engine = InterceptorEngine()
+
+    with _rate_limit_env("1"):
+        invalid = engine.intercept(
+            {
+                "tenant_id": "tenant-demo",
+                "action": "execute",
+            }
+        )
+        allowed = _search(engine)
+        blocked = _search(engine)
+
+    assert invalid.decision == BLOCK
+    assert "tool" in invalid.reason
+    assert allowed.decision == ALLOW
+    assert blocked.decision == BLOCK
+    assert "Rate limit exceeded" in blocked.reason
+
+
+def test_rate_limit_zero_disables_limit() -> None:
+
+    engine = InterceptorEngine()
+
+    with _rate_limit_env("0"):
+        assert all(_search(engine).allowed for _ in range(101))
+
+
+def test_invalid_rate_limit_env_falls_back_to_default() -> None:
+
+    engine = InterceptorEngine()
+
+    with _rate_limit_env("0.5"):
+        decisions = [_search(engine) for _ in range(101)]
+
+    assert all(decision.allowed for decision in decisions[:100])
+    assert decisions[100].decision == BLOCK
+    assert "Rate limit exceeded" in decisions[100].reason
+
+
+def test_rate_limit_config_is_read_per_call() -> None:
+
+    engine = InterceptorEngine()
+
+    with _rate_limit_env("1"):
+        first = _search(engine)
+        exceeded = _search(engine)
+
+    with _rate_limit_env("2"):
+        second = _search(engine)
+        second_exceeded = _search(engine)
+
+    assert first.decision == ALLOW
+    assert exceeded.decision == BLOCK
+    assert second.decision == ALLOW
+    assert second_exceeded.decision == BLOCK
+
+
+def test_rate_limiter_bounds_tracked_keys() -> None:
+
+    limiter = SlidingWindowRateLimiter(max_tracked_keys=2)
+
+    assert limiter.check("tenant-a", 10, 60_000, 100.0)
+    assert limiter.check("tenant-b", 10, 60_000, 100.0)
+    assert limiter.check("tenant-c", 10, 60_000, 100.0)
+
+    assert len(limiter._hits) == 2
+    assert "tenant-a" not in limiter._hits
+
+
 if __name__ == "__main__":
     test_allowed_tool()
     test_unauthorized_tool()
     test_unknown_tenant()
     test_missing_identity()
+    test_rate_limit_blocks_after_limit()
+    test_rate_limit_window_resets()
+    test_rate_limit_is_per_tenant()
+    test_invalid_request_does_not_consume_quota()
+    test_rate_limit_zero_disables_limit()
+    test_invalid_rate_limit_env_falls_back_to_default()
+    test_rate_limit_config_is_read_per_call()
+    test_rate_limiter_bounds_tracked_keys()
 
     print("INTERCEPTOR SMOKE TESTS: PASS")
