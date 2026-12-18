@@ -95,7 +95,8 @@ const BASE_HEADERS = {
 
 function sendJson(res, status, obj) {
   res.writeHead(status, { ...BASE_HEADERS, "Content-Type": "application/json; charset=utf-8" });
-  res.end(JSON.stringify(obj));
+  const safe = status >= 500 ? { error: "internal error" } : obj;
+  res.end(JSON.stringify(safe));
 }
 function serveStatic(res, entry) {
   fs.readFile(path.join(__dirname, entry[0]), (err, data) => {
