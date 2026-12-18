@@ -2,6 +2,7 @@
     "name": "@aegisora/runtime",
     "version": "5.0.0",
     "description": "Aegisora runtime governance engine for autonomous AI agents.",
+    "keywords": ["aegisora", "ai-agents", "ai-security", "ai-governance", "runtime-security", "guardrails"],
     "license": "MIT",
     "main": "./dist/index.js",
     "types": "./dist/index.d.ts",
