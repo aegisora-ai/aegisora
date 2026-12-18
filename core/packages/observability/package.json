@@ -2,6 +2,7 @@
     "name": "@aegisora/observability",
     "version": "5.0.0",
     "description": "Observability and tracing layer for Aegisora AI governance runtime.",
+    "keywords": ["aegisora", "ai-agents", "ai-security", "ai-governance", "runtime-security", "observability", "tracing"],
     "license": "MIT",
     "main": "./dist/index.js",
     "types": "./dist/index.d.ts",
