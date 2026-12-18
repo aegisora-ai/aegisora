@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 
 import type {
   CreateEnterpriseUsageEventInput,
@@ -6,6 +6,7 @@ import type {
 } from "@aegisora/core";
 
 export interface EnterpriseUsageWriter {
+  /** Return the original event on an identical replay and reject conflicting data. */
   create(
     input: CreateEnterpriseUsageEventInput,
   ): Promise<EnterpriseUsageEvent>;
@@ -155,8 +156,15 @@ export class EnterpriseUsageRuntimeBridge {
 
     const usage = validateRuntimeUsage(input.usage);
 
+    // The gateway reports one provider.execution per workspace and execution.
+    // Retries must reach the ledger with the same key, even across restarts.
+    // Leave amounts and outcome out so conflicting reports are rejected.
+    const eventId = createHash("sha256")
+      .update(JSON.stringify(["provider.execution", this.workspaceId, input.executionId]))
+      .digest("hex");
+
     return await this.writer.create({
-      eventId: randomUUID(),
+      eventId,
 
       workspaceId:
         this.workspaceId,

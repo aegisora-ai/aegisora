@@ -12,6 +12,15 @@ export interface SupabaseUsageLedgerInsertClient {
     ): PromiseLike<{
       error: unknown;
     }>;
+    // Existing insert-only adapters can still write, but cannot verify retries.
+    select?(columns: string): {
+      match(filters: { workspace_id: string; event_id: string }): {
+        maybeSingle(): PromiseLike<{
+          data: Record<string, unknown> | null;
+          error: unknown;
+        }>;
+      };
+    };
   };
 }
 
@@ -142,6 +151,11 @@ function serializeUsageEvent(
   };
 }
 
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === "object" && error !== null &&
+    "code" in error && error.code === "23505";
+}
+
 export class SupabaseEnterpriseUsageLedgerWriter {
   private readonly tableName: string;
 
@@ -151,6 +165,37 @@ export class SupabaseEnterpriseUsageLedgerWriter {
     this.tableName =
       config.tableName ??
       "enterprise_usage_ledger";
+  }
+
+  private async readReplay(
+    event: EnterpriseUsageEvent,
+  ): Promise<EnterpriseUsageEvent | undefined> {
+    const table = this.config.client.from(this.tableName);
+    if (!table.select) return undefined;
+
+    const expected = serializeUsageEvent(event);
+    const { data, error } = await table.select(Object.keys(expected).join(","))
+      .match({ workspace_id: event.workspaceId, event_id: event.eventId })
+      .maybeSingle();
+    if (error || !data) return undefined;
+
+    // Match the in-memory ledger contract. Keep the original timestamp and
+    // metadata, which can differ between attempts to deliver the same report.
+    for (const [column, value] of Object.entries(expected)) {
+      if (column === "created_at" || column === "metadata") continue;
+      if (data[column] !== value) return undefined;
+    }
+    const { created_at: createdAt, metadata } = data;
+    if (
+      typeof createdAt !== "string" || Number.isNaN(Date.parse(createdAt)) ||
+      !metadata || typeof metadata !== "object" || Array.isArray(metadata)
+    ) return undefined;
+
+    return Object.freeze({
+      ...event,
+      createdAt,
+      metadata: Object.freeze({ ...metadata }),
+    });
   }
 
   async create(
@@ -187,6 +232,10 @@ export class SupabaseEnterpriseUsageLedgerWriter {
         );
 
     if (result.error) {
+      if (isUniqueViolation(result.error)) {
+        const replay = await this.readReplay(event);
+        if (replay) return replay;
+      }
       throw new Error(
         `[USAGE_LEDGER:PERSISTENCE] failed to persist usage event ${event.eventId}`,
         {
