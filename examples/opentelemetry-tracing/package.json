@@ -1,6 +1,6 @@
 {
   "name": "@aegisora/example-opentelemetry-tracing",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "private": true,
   "description": "Runnable example that records Aegisora runtime decisions as OpenTelemetry spans.",
   "license": "MIT",

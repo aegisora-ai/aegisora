@@ -1,6 +1,6 @@
 {
   "name": "@aegisora/example-langchainjs-tool-governance",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "private": true,
   "description": "Runnable LangChain.js tool example guarded by the Aegisora SDK.",
   "license": "MIT",

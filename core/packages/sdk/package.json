@@ -1,6 +1,6 @@
 {
     "name": "@aegisora/sdk",
-    "version": "5.0.0",
+    "version": "5.1.0",
     "description": "Developer SDK for protecting AI agents with Aegisora runtime governance.",
     "keywords": ["aegisora", "ai-agents", "ai-security", "ai-governance", "runtime-security", "sdk"],
     "license": "MIT",
