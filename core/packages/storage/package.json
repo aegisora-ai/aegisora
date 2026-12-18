@@ -7,13 +7,15 @@
     "types": "./dist/index.d.ts",
     "scripts": {
         "build": "tsc",
-        "typecheck": "tsc --noEmit"
+        "typecheck": "tsc --noEmit",
+        "test": "node --import tsx test/storage-contract.test.ts && node --import tsx test/storage-regressions.test.ts"
     },
     "dependencies": {
         "@aegisora/core": "workspace:*"
     },
     "devDependencies": {
         "@types/node": "^20.19.43",
+        "tsx": "^4.23.10",
         "typescript": "^5"
     },
     "exports": {

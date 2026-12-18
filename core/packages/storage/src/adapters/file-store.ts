@@ -8,6 +8,7 @@ import {
 
 import {
   dirname,
+  resolve,
 } from "node:path";
 
 import type {
@@ -16,20 +17,29 @@ import type {
   StorageRecord,
 } from "../types/storage";
 
+// Atomic rename protects a single write. The entire read/modify/write cycle
+// must also be ordered across instances using the same file.
+const pendingByPath = new Map<string, Promise<unknown>>();
+
 export class FileStore implements StorageAdapter {
+  private readonly filePath: string;
 
-  private writeQueue: Promise<void> = Promise.resolve();
+  constructor(filePath: string) {
+    this.filePath = resolve(filePath);
+  }
 
-  constructor(
-    private readonly filePath: string,
-  ) {}
+  private enqueue<R>(fn: () => Promise<R>): Promise<R> {
+    const previous = pendingByPath.get(this.filePath) ?? Promise.resolve();
+    const next = previous.then(fn, fn);
+    pendingByPath.set(this.filePath, next);
 
-  private enqueueWrite<R>(fn: () => Promise<R>): Promise<R> {
-    const next = this.writeQueue.then(fn, fn);
-    this.writeQueue = next.then(
-      () => undefined,
-      () => undefined,
-    );
+    const release = () => {
+      // A later operation may already own the queue.
+      if (pendingByPath.get(this.filePath) === next) {
+        pendingByPath.delete(this.filePath);
+      }
+    };
+    void next.then(release, release);
     return next;
   }
 
@@ -119,7 +129,7 @@ export class FileStore implements StorageAdapter {
   async save<T extends StorageRecord>(
     record: T,
   ): Promise<T> {
-    return this.enqueueWrite(async () => {
+    return this.enqueue(async () => {
       const records =
         await this.readRecords();
 
@@ -146,7 +156,7 @@ export class FileStore implements StorageAdapter {
   async find<T extends StorageRecord>(
     query: StorageQuery,
   ): Promise<T | null> {
-    return this.enqueueWrite(async () => {
+    return this.enqueue(async () => {
       const records =
         await this.readRecords();
 
@@ -190,7 +200,7 @@ export class FileStore implements StorageAdapter {
 
   async list<T extends StorageRecord>():
     Promise<T[]> {
-    return this.enqueueWrite(async () =>
+    return this.enqueue(async () =>
       (await this.readRecords()) as T[],
     );
   }
@@ -198,7 +208,7 @@ export class FileStore implements StorageAdapter {
   async delete(
     id: string,
   ): Promise<boolean> {
-    return this.enqueueWrite(async () => {
+    return this.enqueue(async () => {
       const records =
         await this.readRecords();
 
