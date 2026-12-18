@@ -33,7 +33,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Security
 
 - Replace backtracking regular expressions in the PII email detector and the Gmail base64url helper with linear-time code (CodeQL js/polynomial-redos).
-- The approvals-console example no longer returns error details for 5xx responses (CodeQL js/stack-trace-exposure).
+- The approvals-console example no longer returns error details for 4xx/5xx error responses (CodeQL js/stack-trace-exposure).
 
 ## [4.5.3] - 2026-11-18
 
