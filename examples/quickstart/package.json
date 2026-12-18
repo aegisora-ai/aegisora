@@ -1,6 +1,6 @@
 {
   "name": "@aegisora/example-quickstart",
-  "version": "5.1.0",
+  "version": "5.0.0",
   "private": true,
   "description": "Minimal protectTools quickstart for the Aegisora SDK.",
   "license": "MIT",
