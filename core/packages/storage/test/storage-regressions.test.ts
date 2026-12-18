@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import {
   AgentRepository,
@@ -76,6 +76,46 @@ async function testFileStoreFindAndConcurrentWrites(): Promise<void> {
     );
     assert.ok(deleted.every(Boolean));
     assert.equal((await store.list()).length, 6);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function testFileStoreSharedPath(): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), "aegisora-shared-file-"));
+  try {
+    const path = join(dir, "records.json");
+    const first = new FileStore(path);
+    const second = new FileStore(relative(process.cwd(), path));
+    const record = (id: string) => ({ id, createdAt: new Date(), updatedAt: new Date() });
+
+    const batch = Array.from({ length: 12 }, (_, i) => record(`record-${i}`));
+    await Promise.all(batch.map((item, i) => (i % 2 ? first : second).save(item)));
+    const reopened = new FileStore(path);
+    assert.deepEqual(
+      (await reopened.list()).map((item) => item.id).sort(),
+      batch.map((item) => item.id).sort(),
+    );
+
+    // Reads submitted through a different instance must observe earlier writes.
+    const [deleted, , removed, added] = await Promise.all([
+      first.delete("record-0"),
+      second.save(record("new")),
+      second.find({ id: "record-0" }),
+      first.find({ id: "new" }),
+    ]);
+    assert.equal(deleted, true);
+    assert.equal(removed, null);
+    assert.equal(added?.id, "new");
+    assert.equal((await reopened.list()).length, batch.length);
+
+    // A serialization failure must reach its caller without stalling later work.
+    await Promise.all([
+      assert.rejects(first.save({ ...record("bad"), value: 1n }), TypeError),
+      second.save(record("after-error")),
+    ]);
+    assert.equal(await reopened.find({ id: "bad" }), null);
+    assert.equal((await reopened.find({ id: "after-error" }))?.id, "after-error");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -508,6 +548,7 @@ async function testSharedStorageEntityIsolationAndCollisions(): Promise<void> {
 async function main(): Promise<void> {
   await testMemoryStoreFindRequiresQueriedFields();
   await testFileStoreFindAndConcurrentWrites();
+  await testFileStoreSharedPath();
   testEntityTypePredicates();
   await testSharedStorageEntityIsolationAndCollisions();
   console.log("PASSED: storage-regressions.test.ts");
