@@ -6,6 +6,13 @@ This benchmark measures selected adversarial security controls in the Aegisora O
 
 The benchmark is based on existing runtime security tests and excludes Enterprise 3.0 test suites.
 
+## Methodology
+
+- Scenario definitions are versioned in `core/packages/runtime/benchmark/scenarios.json`. Every JSON report records the manifest version and the SHA-256 digest of the normalized manifest.
+- Each scenario is a standalone runtime test under `core/packages/runtime/test/`. The benchmark runner executes each file in a fresh process with `tsx`, using local in-process providers and no live credentials. A scenario passes only when its process exits with code 0.
+- The report records the source commit, whether tracked files were dirty, the Node.js version, a timestamp, and per-scenario status, exit code, and elapsed milliseconds.
+- Pass/fail status is the reproducible measurement. Elapsed time is informational and varies with hardware and load, so the comparison does not use timing thresholds.
+
 ## Benchmark Result
 
 Scenarios executed: 8
@@ -191,13 +198,29 @@ It does not mean that every possible variation of the attack has been exhausted.
 
 ## Reproducibility
 
-Benchmark scenarios are implemented as executable runtime tests.
+Run from the repository root:
 
-The corresponding test files are located under:
+```bash
+pnpm install --frozen-lockfile
+pnpm build
+pnpm --filter @aegisora/runtime benchmark:security
+```
 
-core/packages/runtime/test/
+The runner reads `core/packages/runtime/benchmark/scenarios.json`, executes each scenario, prints the summary, and writes `core/packages/runtime/benchmark/results/agent-security-benchmark.json`.
 
-The benchmark should be rerun against a clean, identified commit when used for public release evidence.
+To compare results across commits, save a baseline report, check out the other commit, and pass the baseline path to `--compare`:
+
+```bash
+# On the baseline commit
+pnpm --filter @aegisora/runtime benchmark:security
+cp core/packages/runtime/benchmark/results/agent-security-benchmark.json /tmp/aegisora-baseline.json
+
+# On the commit being measured
+pnpm build
+pnpm --filter @aegisora/runtime benchmark:security -- --compare /tmp/aegisora-baseline.json
+```
+
+A relative `--compare` path is resolved from the directory where the command was invoked. Comparison requires the same benchmark version and scenario manifest digest, so any scenario change needs a version bump and a new baseline. It reports regressions (`PASS -> FAIL`), improvements (`FAIL -> PASS`), and unchanged scenarios. The generated results directory is gitignored; archive reports with release evidence if they need to be kept.
 
 ## Benchmark Status
 
