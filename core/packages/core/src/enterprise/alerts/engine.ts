@@ -75,11 +75,13 @@ export class EnterpriseAlertEngine {
           300_000,
 
         createdAt:
-          input.createdAt
+          input.createdAt instanceof Date
             ? new Date(
                 input.createdAt.getTime(),
               )
-            : now,
+            : input.createdAt !== undefined
+              ? (input.createdAt as Date)
+              : now,
 
         updatedAt:
           now,
@@ -151,9 +153,22 @@ export class EnterpriseAlertEngine {
     event: EnterpriseAlertEvent,
   ): readonly EnterpriseAlertMatch[] {
 
+    if (
+      event.occurredAt !== undefined &&
+      (
+        !(event.occurredAt instanceof Date) ||
+        Number.isNaN(event.occurredAt.getTime())
+      )
+    ) {
+      throw new Error(
+        "Enterprise alert occurredAt must be a valid Date.",
+      );
+    }
+
     const now =
-      event.occurredAt?.getTime() ??
-      Date.now();
+      event.occurredAt !== undefined
+        ? event.occurredAt.getTime()
+        : Date.now();
 
     const matches:
       EnterpriseAlertMatch[] = [];
@@ -203,30 +218,39 @@ export class EnterpriseAlertEngine {
         continue;
       }
 
-      const key =
-        [
-          rule.ruleId,
-          event.workspaceId,
-          event.traceId ?? "",
-          event.decisionId ?? "",
-          event.executionId ?? "",
-        ].join(":");
-
-      const last =
-        this.dedupe.get(key);
-
       if (
-        last !== undefined &&
-        now - last <
-          rule.dedupeWindowMs
+        rule.dedupeWindowMs > 0
       ) {
-        continue;
-      }
+        const key =
+          JSON.stringify([
+            rule.ruleId,
+            event.workspaceId,
+            event.traceId ?? "",
+            event.decisionId ?? "",
+            event.executionId ?? "",
+            event.evidenceId ?? "",
+            event.auditId ?? "",
+            event.agentId ?? "",
+          ]);
 
-      this.dedupe.set(
-        key,
-        now,
-      );
+        const last =
+          this.dedupe.get(key);
+
+        if (
+          last !== undefined &&
+          Math.abs(now - last) <
+            rule.dedupeWindowMs
+        ) {
+          continue;
+        }
+
+        this.dedupe.set(
+          key,
+          last !== undefined
+            ? Math.max(last, now)
+            : now,
+        );
+      }
 
       matches.push(
         Object.freeze({
