@@ -1,6 +1,6 @@
 {
     "name": "@aegisora/plugins",
-    "version": "5.0.0",
+    "version": "5.1.0",
     "description": "Plugin system for extending Aegisora AI governance runtime.",
     "keywords": ["aegisora", "ai-agents", "ai-security", "ai-governance", "runtime-security", "plugins"],
     "license": "MIT",

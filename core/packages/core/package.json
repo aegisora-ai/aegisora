@@ -1,6 +1,6 @@
 {
     "name": "@aegisora/core",
-    "version": "5.0.0",
+    "version": "5.1.0",
     "description": "Core types and interfaces for Aegisora AI runtime governance platform.",
     "keywords": ["aegisora", "ai-agents", "ai-security", "ai-governance", "runtime-security", "control-plane", "policy"],
     "license": "MIT",
