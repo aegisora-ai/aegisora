@@ -6,30 +6,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
-## [Unreleased]
-
-## [5.1.0] - 2026-12-18
-
-### Added
-
-- Configurable per-tenant rate limiting in the interceptor.
-- Versioned security scenarios and cross-commit report comparison in the benchmark suite.
-
-### Fixed
-
-- `EnterpriseAlertEngine` no longer produces dedupe collisions or suppresses alerts out of order.
-- `FileStore` operations are now serialized across instances that share a path.
-- Usage events keep their identity across delivery retries, making retried deliveries idempotent.
-
-### Security
-
-- Replace backtracking regular expressions in the PII email detector and the Gmail base64url helper with linear-time code (CodeQL js/polynomial-redos).
-- The approvals-console example no longer returns error details for 4xx/5xx error responses (CodeQL js/stack-trace-exposure).
-
-### Documentation
-
-- Benchmark documentation now says to build the workspace before running the benchmark.
-
 ## [5.0.0] - 2026-12-17
 
 ### Breaking changes
@@ -51,6 +27,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Canonical control plane: intent fingerprinting, tamper detection and decision precedence checks.
 - Runtime adapter for the canonical control plane.
 - Enterprise evidence lifecycle with immutable revisions and duplicate-finalization rejection.
+
+## [Unreleased]
+
+### Security
+
+- Replace backtracking regular expressions in the PII email detector and the Gmail base64url helper with linear-time code (CodeQL js/polynomial-redos).
+- The approvals-console example no longer returns error details for 4xx/5xx error responses (CodeQL js/stack-trace-exposure).
 
 ## [4.5.3] - 2026-11-18
 
