@@ -50,8 +50,14 @@ function toBase64(text: string): string {
   return g.Buffer.from(text, "utf8").toString("base64");
 }
 
+function stripTrailingEquals(text: string): string {
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === 61) end--;
+  return text.slice(0, end);
+}
+
 function toBase64Url(text: string): string {
-  return toBase64(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return stripTrailingEquals(toBase64(text).replace(/\+/g, "-").replace(/\//g, "_"));
 }
 
 function fromBase64Url(data: string): string {
