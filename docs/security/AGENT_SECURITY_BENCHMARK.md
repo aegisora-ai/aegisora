@@ -202,6 +202,7 @@ Run from the repository root:
 
 ```bash
 pnpm install --frozen-lockfile
+pnpm build
 pnpm --filter @aegisora/runtime benchmark:security
 ```
 
@@ -214,7 +215,8 @@ To compare results across commits, save a baseline report, check out the other c
 pnpm --filter @aegisora/runtime benchmark:security
 cp core/packages/runtime/benchmark/results/agent-security-benchmark.json /tmp/aegisora-baseline.json
 
-# On the commit being measured (rebuild first if needed)
+# On the commit being measured
+pnpm build
 pnpm --filter @aegisora/runtime benchmark:security -- --compare /tmp/aegisora-baseline.json
 ```
 
