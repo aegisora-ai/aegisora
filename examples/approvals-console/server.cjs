@@ -194,7 +194,7 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 404, { error: "not found" });
   } catch (e) {
     if (!res.headersSent) {
-      return sendJson(res, 400, { error: String((e && e.message) || e) });
+      console.error("request failed:", e); return sendJson(res, 400, { error: "bad request" });
     }
     res.end();
   }
