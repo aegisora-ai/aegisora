@@ -1,0 +1,21 @@
+{
+  "name": "@aegisora/example-mcp-execution-enforcement",
+  "version": "5.0.0",
+  "private": true,
+  "description": "Runnable MCP-shaped tool-call enforcement example guarded by the Aegisora SDK.",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "tsx index.ts",
+    "test": "tsx index.ts"
+  },
+  "dependencies": {
+    "@aegisora/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "tsx": "^4",
+    "typescript": "^5"
+  }
+}
