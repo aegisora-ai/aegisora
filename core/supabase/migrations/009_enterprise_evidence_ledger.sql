@@ -80,7 +80,7 @@ ON public.enterprise_evidence
 FOR SELECT
 TO authenticated
 USING (
-  public.is_workspace_member(workspace_id, auth.uid())
+  public.is_workspace_member(workspace_id)
 );
 
 DROP POLICY IF EXISTS enterprise_evidence_insert_workspace
@@ -91,7 +91,7 @@ ON public.enterprise_evidence
 FOR INSERT
 TO authenticated
 WITH CHECK (
-  public.is_workspace_member(workspace_id, auth.uid())
+  public.is_workspace_member(workspace_id)
 );
 
 DROP POLICY IF EXISTS enterprise_evidence_update_workspace
@@ -104,14 +104,12 @@ TO authenticated
 USING (
   public.has_workspace_role(
     workspace_id,
-    auth.uid(),
     ARRAY['owner','admin']::public.workspace_role[]
   )
 )
 WITH CHECK (
   public.has_workspace_role(
     workspace_id,
-    auth.uid(),
     ARRAY['owner','admin']::public.workspace_role[]
   )
 );
