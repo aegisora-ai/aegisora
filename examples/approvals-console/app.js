@@ -48,12 +48,20 @@ function renderCard(p) {
   reason.maxLength = 500;
   const approve = el("button", "ok", "Approve");
   const reject = el("button", "bad", "Reject");
+  let ackBox = null;
+  const restoreButtons = () => {
+    reject.disabled = false;
+    approve.disabled = ackBox ? !ackBox.checked : false;
+  };
   approve.onclick = async () => {
     approve.disabled = reject.disabled = true;
     try {
       const r = await api("/api/approve", "POST", { approvalId: p.approvalId });
       log("Approved " + p.approvalId + (r.sent ? " - email sent (id " + r.sent.id + ")" : ""));
-    } catch (e) { log("Approve failed: " + e.message); }
+    } catch (e) {
+      log("Approve failed: " + e.message);
+      restoreButtons();
+    }
     refresh();
   };
   reject.onclick = async () => {
@@ -61,16 +69,19 @@ function renderCard(p) {
     try {
       await api("/api/reject", "POST", { approvalId: p.approvalId, reason: reason.value });
       log("Rejected " + p.approvalId);
-    } catch (e) { log("Reject failed: " + e.message); }
+    } catch (e) {
+      log("Reject failed: " + e.message);
+      restoreButtons();
+    }
     refresh();
   };
   if (preview.truncated) {
     approve.disabled = true;
     const ack = el("label", "ack");
-    const box = el("input");
-    box.type = "checkbox";
-    box.onchange = () => { approve.disabled = !box.checked; };
-    ack.append(box, document.createTextNode(" I approve without having seen the full content."));
+    ackBox = el("input");
+    ackBox.type = "checkbox";
+    ackBox.onchange = () => { approve.disabled = !ackBox.checked; };
+    ack.append(ackBox, document.createTextNode(" I approve without having seen the full content."));
     card.append(ack);
   }
   actions.append(reason, approve, reject);
@@ -124,7 +135,10 @@ function signOut(msg) {
   $("loginError").textContent = msg || "";
 }
 async function signIn() {
-  token = $("token").value.trim();
+  const nextToken = $("token").value.trim();
+  if (!nextToken || $("signin").disabled) return;
+  $("signin").disabled = true;
+  token = nextToken;
   $("token").value = "";
   try {
     const me = await api("/api/whoami");
@@ -133,10 +147,13 @@ async function signIn() {
     $("login").hidden = true;
     $("app").hidden = false;
     $("loginError").textContent = "";
+    if (timer) clearInterval(timer);
     refresh();
     timer = setInterval(refresh, 2000);
   } catch (e) {
     signOut("Sign-in failed: " + e.message);
+  } finally {
+    $("signin").disabled = false;
   }
 }
 $("signin").onclick = signIn;
