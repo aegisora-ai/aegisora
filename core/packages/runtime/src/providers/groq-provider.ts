@@ -8,6 +8,11 @@ interface GroqResponse {
       content?: string;
     };
   }>;
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    total_tokens?: number;
+  };
 }
 
 export class GroqProvider extends BaseProvider {
@@ -55,6 +60,11 @@ export class GroqProvider extends BaseProvider {
       this.name,
       request.model,
       result.choices?.[0]?.message?.content ?? "",
+      this.normalizeUsage(
+        result.usage?.prompt_tokens,
+        result.usage?.completion_tokens,
+        result.usage?.total_tokens,
+      ),
     );
   }
 }
