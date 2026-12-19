@@ -213,6 +213,22 @@ importers:
         specifier: ^5
         version: 5.9.3
 
+  examples/mcp-execution-enforcement:
+    dependencies:
+      '@aegisora/sdk':
+        specifier: workspace:*
+        version: link:../../core/packages/sdk
+    devDependencies:
+      '@types/node':
+        specifier: ^20
+        version: 20.19.43
+      tsx:
+        specifier: ^4
+        version: 4.23.16
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+
   examples/opentelemetry-tracing:
     dependencies:
       '@aegisora/sdk':
