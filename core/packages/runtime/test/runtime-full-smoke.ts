@@ -1,3 +1,4 @@
+import "./fixtures/offline-openai";
 import {
   AgentRuntime
 } from "../src";

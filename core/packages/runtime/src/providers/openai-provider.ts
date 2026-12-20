@@ -8,6 +8,8 @@ import type { ProviderRuntimeContext } from "../types/context";
 
 import { ProviderClient } from "./provider-client";
 
+import { ProviderError } from "../errors/provider-error";
+
 import type {
   OpenAIChatCompletionResponse,
 } from "./provider-responses";
@@ -15,7 +17,7 @@ import type {
 export class OpenAIProvider extends BaseProvider {
   readonly name = "openai";
 
-  private client = new ProviderClient();
+  private client = new ProviderClient("openai");
 
   async generate(
     request: ProviderRequest,
@@ -24,11 +26,7 @@ export class OpenAIProvider extends BaseProvider {
     const apiKey = process.env.OPENAI_API_KEY;
 
     if (!apiKey) {
-      return this.buildResponse(
-        this.name,
-        request.model,
-        "OpenAI API key missing",
-      );
+      throw new ProviderError(this.name, "OpenAI API key missing");
     }
 
     const messages = [

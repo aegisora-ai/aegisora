@@ -8,6 +8,8 @@ import type { ProviderRuntimeContext } from "../types/context";
 
 import { ProviderClient } from "./provider-client";
 
+import { ProviderError } from "../errors/provider-error";
+
 import type {
   AnthropicMessagesResponse,
 } from "./provider-responses";
@@ -15,7 +17,7 @@ import type {
 export class AnthropicProvider extends BaseProvider {
   readonly name = "anthropic";
 
-  private client = new ProviderClient();
+  private client = new ProviderClient("anthropic");
 
   async generate(
     request: ProviderRequest,
@@ -24,11 +26,7 @@ export class AnthropicProvider extends BaseProvider {
     const apiKey = process.env.ANTHROPIC_API_KEY;
 
     if (!apiKey) {
-      return this.buildResponse(
-        this.name,
-        request.model,
-        "Anthropic API key missing",
-      );
+      throw new ProviderError(this.name, "Anthropic API key missing");
     }
 
     const result =
