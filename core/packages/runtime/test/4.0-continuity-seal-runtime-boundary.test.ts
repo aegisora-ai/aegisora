@@ -815,6 +815,25 @@ describe(
           calls,
           0,
         );
+
+        const trace =
+          context.decisionStore
+            .getAll()
+            .find(
+              (item) =>
+                item.decisionId ===
+                receipt.enforcement.decisionId,
+            );
+
+        assert.equal(
+          trace?.enforcementStatus,
+          "prevented",
+        );
+
+        assert.equal(
+          trace?.executionOutcome,
+          "not_attempted",
+        );
       },
     );
 
