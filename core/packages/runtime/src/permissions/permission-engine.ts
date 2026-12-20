@@ -43,6 +43,7 @@ const KNOWN_PROVIDERS = new Set([
   "anthropic",
   "gemini",
   "groq",
+  "litellm",
 ]);
 
 const PROVIDER_ACTION = "provider.generate";
