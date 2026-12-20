@@ -53,3 +53,7 @@ jobs:
 
       - name: Example smoke test
         run: pnpm --filter "@aegisora/example-langgraph-agent-governance" start
+
+      - name: Report protected tool latency (informational)
+        continue-on-error: true
+        run: pnpm bench:gate
