@@ -295,7 +295,35 @@ export class AgentRuntime {
       metadata: { requestId, protected: true, capability: "agent.run" },
     });
     if (enforcement.decision !== "ALLOW") throw new Error(`BLOCKED`);
-    const output = await runner(input);
+    let output: unknown;
+    try {
+      output = await runner(input);
+    } catch (error) {
+      this.enforcement.finalizeExecution(enforcement, {
+        enforcementStatus: "executed",
+        executionOutcome: "failed",
+        metadata: {
+          executionFinalization: {
+            phase: "protected-agent-run",
+            outcome: "failed",
+            errorName: error instanceof Error ? error.name : "UnknownError",
+            finalizedAt: new Date().toISOString(),
+          },
+        },
+      });
+      throw error;
+    }
+    this.enforcement.finalizeExecution(enforcement, {
+      enforcementStatus: "executed",
+      executionOutcome: "succeeded",
+      metadata: {
+        executionFinalization: {
+          phase: "protected-agent-run",
+          outcome: "succeeded",
+          finalizedAt: new Date().toISOString(),
+        },
+      },
+    });
     return { output, requestId, decision: enforcement.decision, riskScore: enforcement.riskScore, threats: enforcement.threats, timestamp: new Date() };
   }
 
