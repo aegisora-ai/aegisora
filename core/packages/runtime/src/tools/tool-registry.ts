@@ -61,6 +61,9 @@ interface ToolAuthorizationBinding {
   readonly handler: RuntimeTool["execute"];
   readonly metadataSnapshot: Record<string, unknown>;
   readonly enforcement: EnforcementResult;
+  // The exact result object the gate issued. finalizeExecution() only
+  // trusts this identity, so it stays here and never on the receipt.
+  readonly issuedEnforcement: EnforcementResult;
   readonly gate: EnforcementGate;
 }
 
@@ -592,6 +595,7 @@ export class ToolRegistry {
 
   private createAuthorizationReceipt(
     prepared: PreparedToolAuthorization,
+    issuedEnforcement: EnforcementResult,
     trustedBinding: {
       result: EnforcementResult;
       metadataSnapshot: Record<string, unknown>;
@@ -653,6 +657,7 @@ export class ToolRegistry {
       handler: prepared.tool.execute,
       metadataSnapshot: privateMetadata,
       enforcement: privateEnforcement,
+      issuedEnforcement,
       gate: prepared.gate,
     });
 
@@ -693,7 +698,11 @@ export class ToolRegistry {
       );
     }
 
-    return this.createAuthorizationReceipt(prepared, trustedBinding);
+    return this.createAuthorizationReceipt(
+      prepared,
+      enforcement,
+      trustedBinding,
+    );
   }
 
   private validateAuthorization(
@@ -774,6 +783,7 @@ const binding =
         input,
       )
     ) {
+      this.finalizeToolExecution(binding, "prevented");
       throw new Error(
         "[ENFORCEMENT:BLOCK] Execution input does not match the authorized input snapshot.",
       );
@@ -786,6 +796,7 @@ const binding =
       currentTool !== binding.tool ||
       currentTool.execute !== binding.handler
     ) {
+      this.finalizeToolExecution(binding, "prevented");
       throw new Error(
         "[ENFORCEMENT:BLOCK] Registered tool handler changed after authorization.",
       );
@@ -798,6 +809,7 @@ const binding =
       protectedPolicy?.expiresAtMs !== undefined &&
       Date.now() >= protectedPolicy.expiresAtMs
     ) {
+      this.finalizeToolExecution(binding, "prevented");
       throw new Error(
         `[ENFORCEMENT:BLOCK] Task contract expired: ${protectedPolicy.contractId}`,
       );
@@ -855,6 +867,7 @@ const binding =
     if (seal) {
       const workspace = trustedMetadata.authorityWorkspaceId;
       if (typeof workspace !== "string" || workspace.trim().length === 0) {
+        this.finalizeToolExecution(authorizationBinding, "prevented");
         throw new Error(
           "[CONTINUITY_SEAL:BLOCK] Trusted workspace identity is unavailable for tool execution.",
         );
@@ -875,41 +888,98 @@ const binding =
         );
 
       if (!verification.valid) {
+        this.finalizeToolExecution(authorizationBinding, "prevented");
         throw new Error(
           `[CONTINUITY_SEAL:BLOCK] ${verification.reason}`,
         );
       }
     }
 
-    // The exact registered handler and the private authorized input are used.
-    const result = await authorizationBinding.tool.execute(
-      executionInput,
-      executionContext,
-    );
+    let result: unknown;
+    try {
+      // The exact registered handler and the private authorized input are used.
+      result = await authorizationBinding.tool.execute(
+        executionInput,
+        executionContext,
+      );
 
-    if (seal) {
-      const verification =
-        authorizationBinding.gate.reconcileContinuityEffect(
-          seal,
-          {
-            workspaceId: trustedWorkspaceId!,
-            agentId: authorizationBinding.agentId,
-            executionId: enforcement.executionId,
-            action: "tool.execute",
-            resource: name,
-            tool: name,
-            input: executionInput,
-          },
-        );
+      if (seal) {
+        const verification =
+          authorizationBinding.gate.reconcileContinuityEffect(
+            seal,
+            {
+              workspaceId: trustedWorkspaceId!,
+              agentId: authorizationBinding.agentId,
+              executionId: enforcement.executionId,
+              action: "tool.execute",
+              resource: name,
+              tool: name,
+              input: executionInput,
+            },
+          );
 
-      if (!verification.valid) {
-        throw new Error(
-          `[CONTINUITY_SEAL:VIOLATION] ${verification.reason ?? "Tool effect did not reconcile with Continuity Seal."}`,
-        );
+        if (!verification.valid) {
+          throw new Error(
+            `[CONTINUITY_SEAL:VIOLATION] ${verification.reason ?? "Tool effect did not reconcile with Continuity Seal."}`,
+          );
+        }
       }
+    } catch (error) {
+      this.finalizeToolExecution(authorizationBinding, "failed", error);
+      throw error;
     }
 
+    this.finalizeToolExecution(authorizationBinding, "succeeded");
+
     return result;
+  }
+
+  /**
+   * Record on the canonical ALLOW decision what happened to the tool call,
+   * like ProviderExecutionGateway and runProtectedAgent do.
+   *
+   * On "succeeded" a finalization error propagates, as it does there. On
+   * "failed" and "prevented" it is ignored, so the caller still gets the
+   * original error.
+   */
+  private finalizeToolExecution(
+    binding: ToolAuthorizationBinding,
+    outcome: "succeeded" | "failed" | "prevented",
+    error?: unknown,
+  ): void {
+    const finalize = () =>
+      binding.gate.finalizeExecution(binding.issuedEnforcement, {
+        enforcementStatus:
+          outcome === "prevented" ? "prevented" : "executed",
+        executionOutcome:
+          outcome === "prevented" ? "not_attempted" : outcome,
+        metadata: {
+          executionFinalization: {
+            phase: "tool-execution",
+            outcome,
+            tool: binding.name,
+            ...(outcome === "failed"
+              ? {
+                  errorName: error instanceof Error
+                    ? error.name
+                    : "UnknownError",
+                }
+              : {}),
+            finalizedAt: new Date().toISOString(),
+          },
+        },
+      });
+
+    if (outcome === "succeeded") {
+      finalize();
+      return;
+    }
+
+    try {
+      finalize();
+    } catch {
+      // Keep the original error.
+    }
   }
 
   async executeDelegated(
@@ -1102,7 +1172,11 @@ const binding =
     }
 
     const receipt =
-      this.createAuthorizationReceipt(prepared, trustedBinding);
+      this.createAuthorizationReceipt(
+        prepared,
+        enforcement,
+        trustedBinding,
+      );
 
     // Deliberately no second authorize() call.
     return this.execute(

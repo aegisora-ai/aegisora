@@ -9,7 +9,14 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AgentRuntime, ApprovalEngine } from "../src/index";
+import {
+  Agent,
+  AgentRuntime,
+  ApprovalEngine,
+  EnforcementGate,
+  ToolRegistry,
+} from "../src/index";
+import { RuntimeContext } from "../src/context/runtime-context";
 
 function approvedBinding(engine: ApprovalEngine) {
   const base = {
@@ -270,4 +277,176 @@ test("RQ5: a protected run whose runner throws is finalized as executed / failed
     .find((t) => t.decisionId === evidence?.decisionId);
   assert.equal(trace?.enforcementStatus, "executed");
   assert.equal(trace?.executionOutcome, "failed");
+});
+
+// RQ5 — the registered-tool path (executeRegisteredTool, which the SDK's
+// protectTools uses) finalizes its ALLOW evidence with the handler outcome.
+function allowRecord(runtime: AgentRuntime, agentId: string) {
+  const evidence = runtime
+    .getEvidenceByAgent(agentId)
+    .find((e) => e.finalDecision === "ALLOW");
+  const trace = runtime
+    .getDecisionTraces()
+    .find((t) => t.decisionId === evidence?.decisionId);
+  return { evidence, trace };
+}
+
+test("RQ5: a registered tool that ran is finalized as executed / succeeded", async () => {
+  const runtime = new AgentRuntime();
+  runtime.create("agent-tool-ok");
+  runtime.registerTool({
+    name: "crm.update",
+    description: "test tool",
+    async execute() {
+      return "updated";
+    },
+  });
+
+  assert.equal(
+    await runtime.executeRegisteredTool("agent-tool-ok", "crm.update", { id: 1 }),
+    "updated",
+  );
+
+  const { evidence, trace } = allowRecord(runtime, "agent-tool-ok");
+  assert.equal(evidence?.enforcementStatus, "executed");
+  assert.equal(evidence?.executionOutcome, "succeeded");
+  assert.equal(trace?.enforcementStatus, "executed");
+  assert.equal(trace?.executionOutcome, "succeeded");
+});
+
+test("RQ5: a registered tool whose handler throws is finalized as executed / failed", async () => {
+  const runtime = new AgentRuntime();
+  runtime.create("agent-tool-err");
+  const failure = new Error("downstream 500 after a partial write");
+  runtime.registerTool({
+    name: "crm.update",
+    description: "test tool",
+    async execute() {
+      throw failure;
+    },
+  });
+
+  await assert.rejects(
+    () => runtime.executeRegisteredTool("agent-tool-err", "crm.update", { id: 2 }),
+    (error) => error === failure,
+  );
+
+  const { evidence, trace } = allowRecord(runtime, "agent-tool-err");
+  assert.equal(evidence?.enforcementStatus, "executed");
+  assert.equal(evidence?.executionOutcome, "failed");
+  assert.equal(trace?.enforcementStatus, "executed");
+  assert.equal(trace?.executionOutcome, "failed");
+});
+
+test("RQ5: an approved and resumed protected tool is finalized as executed / succeeded", async () => {
+  const runtime = new AgentRuntime();
+  runtime.create("agent-tool-approval");
+  runtime.registerProtectedTools(
+    [
+      {
+        name: "mail.send",
+        description: "test tool",
+        async execute() {
+          return { sent: true };
+        },
+      },
+    ],
+    {
+      contractId: "contract-approval",
+      agentId: "agent-tool-approval",
+      allowedTools: ["mail.send"],
+      approvalRequiredTools: ["mail.send"],
+    },
+  );
+  const input = { to: "alice", subject: "Q4" };
+
+  await assert.rejects(
+    () => runtime.executeRegisteredTool("agent-tool-approval", "mail.send", input),
+    /ENFORCEMENT:ESCALATE/,
+  );
+  const [pending] = runtime.getApprovals().listPending();
+  runtime.getApprovals().approve({
+    approvalId: pending.approvalId,
+    actorId: "human-approver",
+  });
+  assert.deepEqual(
+    await runtime.executeRegisteredTool("agent-tool-approval", "mail.send", input, {
+      approvalId: pending.approvalId,
+    }),
+    { sent: true },
+  );
+
+  const { evidence, trace } = allowRecord(runtime, "agent-tool-approval");
+  assert.equal(evidence?.enforcementStatus, "executed");
+  assert.equal(evidence?.executionOutcome, "succeeded");
+  assert.equal(trace?.enforcementStatus, "executed");
+  assert.equal(trace?.executionOutcome, "succeeded");
+});
+
+test("RQ5: a tool call stopped after its ALLOW is finalized as prevented / not_attempted", async () => {
+  const agentId = "agent-tool-prevented";
+  const context = new RuntimeContext();
+  context.agentRegistry.register(new Agent({ id: agentId, name: "test agent" }));
+  const token = Symbol("boundary-regression-28");
+  const registry = new ToolRegistry(token);
+  registry.setEnforcementGate(new EnforcementGate(context));
+  let calls = 0;
+  const tool = (name: string) => ({
+    name,
+    description: "test tool",
+    async execute() {
+      calls += 1;
+      return "ran";
+    },
+  });
+  const toolContext = { agentId };
+  registry.register(tool("crm.update"));
+  const expiresAtMs = Date.now() + 500;
+  registry.registerProtectedTools([tool("crm.export")], {
+    contractId: "contract-prevented",
+    agentId,
+    allowedTools: ["crm.export"],
+    expiresAt: new Date(expiresAtMs).toISOString(),
+  });
+
+  // The contract expires between authorization and execution.
+  const expired = await registry.authorize(agentId, "crm.export", { id: 1 });
+
+  // The input is swapped after authorization. The burned receipt cannot run
+  // later either.
+  const swapped = await registry.authorize(agentId, "crm.update", { id: 2 });
+  await assert.rejects(
+    () => registry.execute("crm.update", { id: 3 }, toolContext, token, swapped),
+    /does not match the authorized input/,
+  );
+  await assert.rejects(
+    () => registry.execute("crm.update", { id: 2 }, toolContext, token, swapped),
+    /already been consumed/,
+  );
+
+  // The handler is replaced after authorization.
+  const replaced = await registry.authorize(agentId, "crm.update", { id: 4 });
+  registry.remove("crm.update");
+  registry.register(tool("crm.update"));
+  await assert.rejects(
+    () => registry.execute("crm.update", { id: 4 }, toolContext, token, replaced),
+    /handler changed after authorization/,
+  );
+
+  await new Promise((resolve) =>
+    setTimeout(resolve, Math.max(0, expiresAtMs - Date.now()) + 20),
+  );
+  await assert.rejects(
+    () => registry.execute("crm.export", { id: 1 }, toolContext, token, expired),
+    /contract expired/,
+  );
+
+  assert.equal(calls, 0);
+  for (const receipt of [expired, swapped, replaced]) {
+    const trace = context.decisionStore
+      .getAll()
+      .find((t) => t.decisionId === receipt.enforcement.decisionId);
+    assert.equal(trace?.enforcementStatus, "prevented");
+    assert.equal(trace?.executionOutcome, "not_attempted");
+  }
 });
