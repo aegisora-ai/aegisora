@@ -1,3 +1,4 @@
+import "./fixtures/offline-openai";
 import { AgentRuntime } from "../src/agent/runtime/agent-runtime";
 
 function pass(message: string) {

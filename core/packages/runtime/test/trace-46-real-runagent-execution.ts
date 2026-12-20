@@ -1,3 +1,4 @@
+import "./fixtures/offline-openai";
 import assert from "node:assert/strict";
 
 import { AgentRuntime } from "../src/agent/runtime/agent-runtime";

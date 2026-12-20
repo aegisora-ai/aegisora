@@ -1,6 +1,7 @@
 ﻿import { BaseProvider, ProviderRequest, ProviderResponse } from "./base-provider";
 import type { ProviderRuntimeContext } from "../types/context";
 import { ProviderClient } from "./provider-client";
+import { ProviderError } from "../errors/provider-error";
 
 interface GroqResponse {
   choices?: Array<{
@@ -12,7 +13,7 @@ interface GroqResponse {
 
 export class GroqProvider extends BaseProvider {
   readonly name = "groq";
-  private client = new ProviderClient();
+  private client = new ProviderClient("groq");
 
   async generate(
     request: ProviderRequest,
@@ -21,11 +22,7 @@ export class GroqProvider extends BaseProvider {
     const apiKey = process.env.GROQ_API_KEY;
 
     if (!apiKey) {
-      return this.buildResponse(
-        this.name,
-        request.model,
-        "Groq API key missing",
-      );
+      throw new ProviderError(this.name, "Groq API key missing");
     }
 
     const messages = [

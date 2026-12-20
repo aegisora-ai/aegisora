@@ -8,6 +8,8 @@ import type { ProviderRuntimeContext } from "../types/context";
 
 import { ProviderClient } from "./provider-client";
 
+import { ProviderError } from "../errors/provider-error";
+
 import type {
   GeminiGenerateContentResponse,
 } from "./provider-responses";
@@ -15,7 +17,7 @@ import type {
 export class GeminiProvider extends BaseProvider {
   readonly name = "gemini";
 
-  private client = new ProviderClient();
+  private client = new ProviderClient("gemini");
 
   async generate(
     request: ProviderRequest,
@@ -24,11 +26,7 @@ export class GeminiProvider extends BaseProvider {
     const apiKey = process.env.GEMINI_API_KEY;
 
     if (!apiKey) {
-      return this.buildResponse(
-        this.name,
-        request.model,
-        "Gemini API key missing",
-      );
+      throw new ProviderError(this.name, "Gemini API key missing");
     }
 
     const url =
