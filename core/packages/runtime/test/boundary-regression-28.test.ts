@@ -226,3 +226,48 @@ test("RQ4: a protected-tool contract stops executing after it expires", async ()
     /contract expired/,
   );
 });
+
+// RQ5 — the protected-agent path finalizes its ALLOW evidence with the real
+// runner outcome instead of leaving it as not_executed / not_attempted.
+test("RQ5: a completed protected run is finalized as executed / succeeded", async () => {
+  const runtime = new AgentRuntime();
+  runtime.create("agent-fin-ok");
+  const result = await runtime.runProtectedAgent(
+    "agent-fin-ok",
+    "summarize the report",
+    async () => "ran",
+  );
+  assert.equal(result.decision, "ALLOW");
+
+  const [evidence] = runtime.getEvidenceByAgent("agent-fin-ok");
+  assert.equal(evidence?.enforcementStatus, "executed");
+  assert.equal(evidence?.executionOutcome, "succeeded");
+
+  const trace = runtime
+    .getDecisionTraces()
+    .find((t) => t.decisionId === evidence?.decisionId);
+  assert.equal(trace?.enforcementStatus, "executed");
+  assert.equal(trace?.executionOutcome, "succeeded");
+});
+
+test("RQ5: a protected run whose runner throws is finalized as executed / failed", async () => {
+  const runtime = new AgentRuntime();
+  runtime.create("agent-fin-err");
+  await assert.rejects(
+    () =>
+      runtime.runProtectedAgent("agent-fin-err", "summarize the report", async () => {
+        throw new Error("runner exploded");
+      }),
+    /runner exploded/,
+  );
+
+  const [evidence] = runtime.getEvidenceByAgent("agent-fin-err");
+  assert.equal(evidence?.enforcementStatus, "executed");
+  assert.equal(evidence?.executionOutcome, "failed");
+
+  const trace = runtime
+    .getDecisionTraces()
+    .find((t) => t.decisionId === evidence?.decisionId);
+  assert.equal(trace?.enforcementStatus, "executed");
+  assert.equal(trace?.executionOutcome, "failed");
+});
