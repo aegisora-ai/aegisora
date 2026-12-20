@@ -10,6 +10,8 @@ export { GeminiProvider } from "./gemini-provider";
 
 export { GroqProvider } from "./groq-provider";
 
+export { LiteLLMProvider } from "./litellm-provider";
+
 export { ProviderRouter } from "./provider-router";
 
 export type { ProviderName } from "./provider-router";

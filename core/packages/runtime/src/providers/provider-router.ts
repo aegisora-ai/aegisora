@@ -15,7 +15,11 @@ import {
   GeminiProvider,
 } from "./gemini-provider";
 
-export type ProviderName = "openai" | "anthropic" | "gemini" | "groq";
+import {
+  LiteLLMProvider,
+} from "./litellm-provider";
+
+export type ProviderName = "openai" | "anthropic" | "gemini" | "groq" | "litellm";
 
 export class ProviderRouter {
 
@@ -34,6 +38,8 @@ export class ProviderRouter {
     this.register("gemini", new GeminiProvider());
 
     this.register("groq", new GroqProvider());
+
+    this.register("litellm", new LiteLLMProvider());
   }
 
   register(name: ProviderName, provider: BaseProvider): void {

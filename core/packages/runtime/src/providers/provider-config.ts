@@ -1,5 +1,5 @@
 export interface ProviderConfig {
-  provider: "openai" | "anthropic" | "gemini" | "groq";
+  provider: "openai" | "anthropic" | "gemini" | "groq" | "litellm";
 
   apiKey?: string;
 
@@ -37,5 +37,16 @@ export const providerConfigs: ProviderConfig[] = [
       return process.env.GROQ_API_KEY;
     },
     defaultModel: "openai/gpt-oss-20b",
+  },
+
+  {
+    provider: "litellm",
+    get apiKey() {
+      return process.env.LITELLM_API_KEY;
+    },
+    // A LiteLLM proxy model alias; empty means the caller must pass request.model.
+    get defaultModel() {
+      return process.env.AEGISORA_LITELLM_DEFAULT_MODEL?.trim() ?? "";
+    },
   },
 ];
