@@ -53,3 +53,40 @@ jobs:
 
       - name: Example smoke test
         run: pnpm --filter "@aegisora/example-langgraph-agent-governance" start
+
+  contract-and-python:
+    name: v1alpha1 Conformance + Python Data Plane Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.20.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install root dependencies
+        run: pnpm install --frozen-lockfile --filter aegisora
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: python -m pip install fastapi pydantic pytest httpx
+
+      - name: Python data plane tests
+        run: python -m pytest core/
+
+      - name: v1alpha1 semantic conformance
+        run: pnpm test:conformance

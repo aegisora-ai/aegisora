@@ -10,6 +10,10 @@
                     "typecheck":  "pnpm --filter \"@aegisora/*\" typecheck",
                     "test":  "pnpm --filter \"@aegisora/*\" test",
                     "verify":  "pnpm build \u0026\u0026 pnpm typecheck \u0026\u0026 pnpm test",
-                    "test:live":  "pnpm --filter \"@aegisora/runtime\" test:live"
-                }
+                    "test:live":  "pnpm --filter \"@aegisora/runtime\" test:live",
+                    "test:conformance":  "node contracts/conformance/v1alpha1/semantic-invariants.cjs"
+                },
+    "devDependencies":  {
+                            "yaml":  "^2.9.1"
+                        }
 }
