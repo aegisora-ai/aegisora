@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@aegisora/sdk": "workspace:*",
-    "ai": "7.1.5",
+    "ai": "7.1.14",
     "zod": "^4.4.3"
   },
   "devDependencies": {
