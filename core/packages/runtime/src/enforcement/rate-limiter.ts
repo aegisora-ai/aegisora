@@ -1,3 +1,13 @@
+import {
+  appendFileSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname } from "node:path";
+
 /**
  * Per-agent sliding-window rate limiter used by the enforcement gate.
  *
@@ -13,9 +23,21 @@ export interface RateLimitDecision {
   retryAfterMs: number;
 }
 
+/**
+ * Pluggable synchronous backing store for per-agent sliding-window timestamps.
+ */
+export interface RateLimitStore {
+  get(key: string): number[] | undefined;
+  set(key: string, timestamps: number[]): void;
+  delete(key: string): void;
+  entries(): IterableIterator<[string, number[]]>;
+  readonly size: number;
+}
+
 const DEFAULT_LIMIT = 100;
 const DEFAULT_WINDOW_MS = 60_000;
 const MAX_TRACKED_AGENTS = 10_000;
+const COMPACT_MIN_LINES = 1_000;
 
 function readNonNegativeInt(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -24,8 +46,233 @@ function readNonNegativeInt(name: string, fallback: number): number {
   return Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
 }
 
-class SlidingWindowLimiter {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isFileNotFound(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "ENOENT"
+  );
+}
+
+function invalidLine(reason: string, filePath: string, line: number): Error {
+  return new Error(
+    `Rate limit file contains ${reason} at line ${line}: ${filePath}`,
+  );
+}
+
+function validateKey(key: unknown, filePath: string, line: number): string {
+  if (typeof key !== "string" || key.length === 0) {
+    throw invalidLine("an invalid key", filePath, line);
+  }
+  return key;
+}
+
+function validateTimestamps(
+  value: unknown,
+  filePath: string,
+  line: number,
+): number[] {
+  if (
+    !Array.isArray(value) ||
+    !value.every((ts) => typeof ts === "number" && Number.isFinite(ts))
+  ) {
+    throw invalidLine("invalid timestamps", filePath, line);
+  }
+  return [...value];
+}
+
+/**
+ * Default in-memory rate-limit store.
+ */
+export class MemoryRateLimitStore implements RateLimitStore {
   private readonly hits = new Map<string, number[]>();
+
+  get(key: string): number[] | undefined {
+    const stamps = this.hits.get(key);
+    return stamps ? [...stamps] : undefined;
+  }
+
+  set(key: string, timestamps: number[]): void {
+    this.hits.set(key, [...timestamps]);
+  }
+
+  delete(key: string): void {
+    this.hits.delete(key);
+  }
+
+  *entries(): IterableIterator<[string, number[]]> {
+    for (const [key, stamps] of this.hits) {
+      yield [key, [...stamps]];
+    }
+  }
+
+  get size(): number {
+    return this.hits.size;
+  }
+}
+
+type PersistedEntry =
+  | { key: string; timestamps: number[] }
+  | { key: string; deleted: true };
+
+/**
+ * Append-only JSON Lines persistent rate-limit store.
+ *
+ * Each set() / delete() appends a complete entry line. The file is replayed
+ * on construction (last entry for a key wins), and atomically compacted once
+ * line count grows well past the active key count.
+ */
+export class FileRateLimitStore implements RateLimitStore {
+  private readonly hits = new Map<string, number[]>();
+  private lineCount = 0;
+
+  constructor(private readonly filePath: string) {
+    if (typeof filePath !== "string" || filePath.trim().length === 0) {
+      throw new Error("Rate limit file path is required.");
+    }
+    this.load();
+  }
+
+  private load(): void {
+    let raw: string;
+    try {
+      raw = readFileSync(this.filePath, "utf8");
+    } catch (error) {
+      if (isFileNotFound(error)) {
+        return;
+      }
+      throw error;
+    }
+
+    const lines = raw.split(/\r?\n/);
+    lines.forEach((line, index) => {
+      if (line.trim() === "") {
+        return;
+      }
+      this.lineCount++;
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        throw invalidLine("invalid JSON", this.filePath, index + 1);
+      }
+
+      if (!isRecord(parsed)) {
+        throw invalidLine("a non-object", this.filePath, index + 1);
+      }
+
+      const key = validateKey(parsed.key, this.filePath, index + 1);
+
+      if (parsed.deleted === true) {
+        if (parsed.timestamps !== undefined) {
+          throw invalidLine(
+            "both deleted and timestamps",
+            this.filePath,
+            index + 1,
+          );
+        }
+        this.hits.delete(key);
+        return;
+      }
+
+      if (parsed.deleted !== undefined) {
+        throw invalidLine("an invalid deleted flag", this.filePath, index + 1);
+      }
+
+      const timestamps = validateTimestamps(
+        parsed.timestamps,
+        this.filePath,
+        index + 1,
+      );
+      this.hits.set(key, timestamps);
+    });
+  }
+
+  private append(entry: PersistedEntry): void {
+    mkdirSync(dirname(this.filePath), { recursive: true });
+    appendFileSync(this.filePath, `${JSON.stringify(entry)}\n`, "utf8");
+    this.lineCount++;
+  }
+
+  private maybeCompact(): void {
+    if (this.lineCount < COMPACT_MIN_LINES || this.lineCount <= this.hits.size * 2) {
+      return;
+    }
+    this.compact();
+  }
+
+  /**
+   * Rewrites the backing file atomically with only the current live entries.
+   */
+  compact(): void {
+    mkdirSync(dirname(this.filePath), { recursive: true });
+    const lines: string[] = [];
+    for (const [key, timestamps] of this.hits) {
+      lines.push(JSON.stringify({ key, timestamps }));
+    }
+    const content = lines.length > 0 ? `${lines.join("\n")}\n` : "";
+    const tmpPath = `${this.filePath}.${process.pid}.${Date.now()}.tmp`;
+    try {
+      writeFileSync(tmpPath, content, "utf8");
+      renameSync(tmpPath, this.filePath);
+    } catch (error) {
+      try {
+        unlinkSync(tmpPath);
+      } catch {
+        // Ignore cleanup failure when preserving the original write error.
+      }
+      throw error;
+    }
+    this.lineCount = this.hits.size;
+  }
+
+  get(key: string): number[] | undefined {
+    const stamps = this.hits.get(key);
+    return stamps ? [...stamps] : undefined;
+  }
+
+  set(key: string, timestamps: number[]): void {
+    const validKey = validateKey(key, this.filePath, this.lineCount + 1);
+    const snapshot = validateTimestamps(
+      timestamps,
+      this.filePath,
+      this.lineCount + 1,
+    );
+    this.append({ key: validKey, timestamps: snapshot });
+    this.hits.set(validKey, snapshot);
+    this.maybeCompact();
+  }
+
+  delete(key: string): void {
+    if (!this.hits.has(key)) {
+      return;
+    }
+    this.append({ key, deleted: true });
+    this.hits.delete(key);
+    this.maybeCompact();
+  }
+
+  *entries(): IterableIterator<[string, number[]]> {
+    for (const [key, stamps] of this.hits) {
+      yield [key, [...stamps]];
+    }
+  }
+
+  get size(): number {
+    return this.hits.size;
+  }
+}
+
+class SlidingWindowLimiter {
+  constructor(
+    private readonly store: RateLimitStore = new MemoryRateLimitStore(),
+  ) {}
 
   check(
     key: string,
@@ -38,17 +285,18 @@ class SlidingWindowLimiter {
     }
 
     const cutoff = now - windowMs;
-    let stamps = this.hits.get(key);
-    if (!stamps) {
-      stamps = [];
-      this.hits.set(key, stamps);
-    }
+    const stamps = this.store.get(key) ?? [];
+    let pruned = false;
 
     while (stamps.length > 0 && (stamps[0] as number) <= cutoff) {
       stamps.shift();
+      pruned = true;
     }
 
     if (stamps.length >= limit) {
+      if (pruned) {
+        this.store.set(key, stamps);
+      }
       const oldest = stamps[0] ?? now;
       return {
         allowed: false,
@@ -59,20 +307,33 @@ class SlidingWindowLimiter {
     }
 
     stamps.push(now);
-    if (this.hits.size > MAX_TRACKED_AGENTS) this.sweep(cutoff);
+    this.store.set(key, stamps);
+    if (this.store.size > MAX_TRACKED_AGENTS) this.sweep(cutoff);
     return { allowed: true, limit, windowMs, retryAfterMs: 0 };
   }
 
   private sweep(cutoff: number): void {
-    for (const [key, stamps] of this.hits) {
+    const expired: string[] = [];
+    for (const [key, stamps] of this.store.entries()) {
       const last = stamps[stamps.length - 1] ?? 0;
-      if (stamps.length === 0 || last <= cutoff) this.hits.delete(key);
+      if (stamps.length === 0 || last <= cutoff) expired.push(key);
+    }
+    for (const key of expired) {
+      this.store.delete(key);
     }
   }
 }
 
-// One limiter per owner (gate instance), so gates never share counters.
+// One limiter per owner (gate instance), so gates never share counters unless
+// explicitly configured with a shared RateLimitStore.
 const limiters = new WeakMap<object, SlidingWindowLimiter>();
+
+export function configureAgentRateLimitStore(
+  owner: object,
+  store: RateLimitStore,
+): void {
+  limiters.set(owner, new SlidingWindowLimiter(store));
+}
 
 export function checkAgentRateLimit(
   owner: object,

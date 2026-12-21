@@ -36,6 +36,7 @@ import { DecisionTraceStore } from "../../audit";
 import { RuntimeContext } from "../../context/runtime-context";
 import { PermissionEngine } from "../../permissions";
 import { EnforcementGate } from "../../enforcement";
+import type { RateLimitStore } from "../../enforcement";
 import { PreviewingApprovalEngine } from "../../approval/previewing-approval-engine";
 import type { ApprovalStore } from "../../approval/approval";
 import { createApprovalController } from "../../approval/approval-controller";
@@ -68,6 +69,7 @@ export interface AgentExecutionResponse {
 export interface AgentRuntimeOptions {
   readonly enterpriseApprovalConfig?: EnterpriseApprovalRuntimeConfig;
   readonly approvalStore?: ApprovalStore;
+  readonly rateLimitStore?: RateLimitStore;
 }
 
 /**
@@ -172,7 +174,16 @@ export class AgentRuntime {
       this.context,
       this.permissions,
       this.approvalEngine,
+      undefined,
+      undefined,
+      options.rateLimitStore,
     );
+
+    if (options.rateLimitStore) {
+      this.providerGateway.configureRateLimitStore(
+        options.rateLimitStore,
+      );
+    }
 
     this.approvalController = createApprovalController(
       this.approvalEngine,
