@@ -67,6 +67,51 @@ console.log(await lookup.execute({ customerId: "c42" })); // Ada
 ```
 
 Give your agent the returned wrapper, never the raw handler. A tool outside `allowedTools` is rejected before it runs, and adding `approvalRequiredTools: ["crm.lookup"]` to the contract makes the call reject with `ENFORCEMENT:ESCALATE` until a human approves. Details: [SDK README](./core/packages/sdk/README.md), [docs index](./docs/README.md).
+<!-- aegisora:demo-start -->
+## See it work
+
+```bash
+pnpm install --frozen-lockfile
+pnpm build
+pnpm demo
+```
+
+This is real output from [`examples/quickstart/demo.cjs`](./examples/quickstart/demo.cjs). The refund tool and the out-of-contract tool never execute.
+
+```text
+AEGISORA DEMO: runtime decisions before execution
+
+1. crm.lookup (in contract)          ALLOW    -> {"customerId":"customer-42","status":"active"}
+2. payments.refund (needs approval)  DENIED   -> [ENFORCEMENT:ESCALATE] Execution requires permission review.
+3. crm.lookup again                  ALLOW    -> {"customerId":"customer-43","status":"active"}
+4. crm.lookup over maxExecutions     DENIED   -> [ENFORCEMENT:BLOCK] Task contract execution limit reached: support-task-v1
+5. db.drop (outside contract)        DENIED   -> Tool is not permitted by task contract: db.drop
+
+crm.lookup executions                2
+payments.refund executions           0
+db.drop executions                   0
+DEMO_RESULT=PASS
+```
+
+### Add it to your agent
+
+```js
+const { AegisoraClient } = require("@aegisora/sdk");
+
+const aegisora = new AegisoraClient();
+aegisora.agent({ name: "my-agent" });
+
+const [lookup] = aegisora.protectTools({
+  agentId: "my-agent",
+  contract: { contractId: "task-1", agentId: "my-agent", allowedTools: ["crm.lookup"], maxExecutions: 5 },
+  tools: [{ name: "crm.lookup", description: "Read one record.", async execute(input) { return { id: input.id }; } }],
+});
+
+await lookup.execute({ id: "customer-42" }); // governed call
+```
+
+Any tool not listed in `allowedTools` is rejected when it is registered. Tools in `approvalRequiredTools` stop at `ESCALATE` until a named human approves.
+<!-- aegisora:demo-end -->
 ## Verify it yourself
 
 Requirements: Node.js 22 or later and pnpm 11 (see `packageManager` in `package.json`).
