@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1032" height="296" viewBox="0 0 1032 296" role="img" aria-label="pnpm demo output">
+<rect width="1032" height="296" rx="10" fill="#0d1117"/>
+<circle cx="20" cy="18" r="6" fill="#ff5f56"/><circle cx="40" cy="18" r="6" fill="#ffbd2e"/><circle cx="60" cy="18" r="6" fill="#27c93f"/>
+<text x="24" y="52" fill="#8b949e" font-family="Consolas,Menlo,monospace" font-size="13">$ pnpm demo</text>
+<text x="24" y="72" fill="#c9d1d9" font-family="Consolas,Menlo,monospace" font-size="13" xml:space="preserve">AEGISORA DEMO: runtime decisions before execution</text>
+<text x="24" y="92" fill="#c9d1d9" font-family="Consolas,Menlo,monospace" font-size="13" xml:space="preserve"></text>
+<text x="24" y="112" fill="#3fb950" font-family="Consolas,Menlo,monospace" font-size="13" xml:space="preserve">1. crm.lookup (in contract)          ALLOW    -&gt; {"customerId":"customer-42","status":"active"}</text>
+<text x="24" y="132" fill="#f0883e" font-family="Consolas,Menlo,monospace" font-size="13" xml:space="preserve">2. payments.refund (needs approval)  DENIED   -&gt; [ENFORCEMENT:ESCALATE] Execution requires permission review.</text>
+<text x="24" y="152" fill="#3fb950" font-family="Consolas,Menlo,monospace" font-size="13" xml:space="preserve">3. crm.lookup again                  ALLOW    -&gt; {"customerId":"customer-43","status":"active"}</text>
+<text x="24" y="172" fill="#f0883e" font-family="Consolas,Menlo,monospace" font-size="13" xml:space="preserve">4. crm.lookup over maxExecutions     DENIED   -&gt; [ENFORCEMENT:BLOCK] Task contract execution limit reached: support-task-v1</text>
+<text x="24" y="192" fill="#f0883e" font-family="Consolas,Menlo,monospace" font-size="13" xml:space="preserve">5. db.drop (outside contract)        DENIED   -&gt; Tool is not permitted by task contract: db.drop</text>
+<text x="24" y="212" fill="#c9d1d9" font-family="Consolas,Menlo,monospace" font-size="13" xml:space="preserve"></text>
+<text x="24" y="232" fill="#c9d1d9" font-family="Consolas,Menlo,monospace" font-size="13" xml:space="preserve">crm.lookup executions                2</text>
+<text x="24" y="252" fill="#c9d1d9" font-family="Consolas,Menlo,monospace" font-size="13" xml:space="preserve">payments.refund executions           0</text>
+<text x="24" y="272" fill="#c9d1d9" font-family="Consolas,Menlo,monospace" font-size="13" xml:space="preserve">db.drop executions                   0</text>
+<text x="24" y="292" fill="#3fb950" font-family="Consolas,Menlo,monospace" font-size="13" xml:space="preserve">DEMO_RESULT=PASS</text>
+</svg>
