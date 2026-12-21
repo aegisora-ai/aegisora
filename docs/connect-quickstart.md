@@ -1,4 +1,4 @@
-# Quickstart: protect an agent's tools in 10 minutes
+# Connect quickstart: approval flow for risky tool calls (10 minutes)
 
 Aegisora Connect puts a human approval step in front of risky tool calls. The agent asks, the system stops, a reviewer sees what would happen, approves or rejects, and the action runs exactly once.
 

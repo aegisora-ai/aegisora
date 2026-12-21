@@ -9,6 +9,9 @@ Every agent action gets a decision before it executes: `ALLOW`, `BLOCK` or `ESCA
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/aegisora-ai/aegisora/ci.yml?branch=main&label=CI)](https://github.com/aegisora-ai/aegisora/actions)
 [![Release](https://img.shields.io/github/v/release/aegisora-ai/aegisora?label=release)](https://github.com/aegisora-ai/aegisora/releases)
+[![npm](https://img.shields.io/npm/v/@aegisora/sdk?label=%40aegisora%2Fsdk)](https://www.npmjs.com/package/@aegisora/sdk)
+[![CodeQL](https://img.shields.io/github/actions/workflow/status/aegisora-ai/aegisora/codeql.yml?branch=main&label=CodeQL)](https://github.com/aegisora-ai/aegisora/security/code-scanning)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/aegisora-ai/aegisora/badge)](https://scorecard.dev/viewer/?uri=github.com/aegisora-ai/aegisora)
 
 [Troubleshooting](./docs/troubleshooting.md) · [Evidence](./docs/evidence/README.md) · [Policies](./docs/policies.md) · [Security policy](./SECURITY.md) · [Architecture](./docs/ARCHITECTURE.md) · [Threat model](./docs/security/THREAT_MODEL.md) · [Changelog](./CHANGELOG.md) · [Live demo](https://www.aegisora.org/) · [Discord](https://discord.gg/8CM3PpQRT5)
 
@@ -37,6 +40,78 @@ Agent --> tool call --> Aegisora (identity, policy, permission, risk) --> decisi
 
 The hosted dashboard at aegisora.org is developed in a separate repository. The tests listed here do not cover it.
 
+## Protect a tool in a few lines
+
+```bash
+npm install @aegisora/sdk
+```
+
+```js
+import { AegisoraClient } from "@aegisora/sdk";
+
+const client = new AegisoraClient();
+const agentId = "support";
+client.agent({ name: agentId });
+
+const [lookup] = client.protectTools({
+  agentId,
+  contract: { contractId: "ticket-42", agentId, allowedTools: ["crm.lookup"] },
+  tools: [{
+    name: "crm.lookup",
+    description: "Look up a customer by ID.",
+    execute({ customerId }) { return customerId === "c42" ? "Ada" : "Unknown customer"; },
+  }],
+});
+
+console.log(await lookup.execute({ customerId: "c42" })); // Ada
+```
+
+Give your agent the returned wrapper, never the raw handler. A tool outside `allowedTools` is rejected before it runs, and adding `approvalRequiredTools: ["crm.lookup"]` to the contract makes the call reject with `ENFORCEMENT:ESCALATE` until a human approves. Details: [SDK README](./core/packages/sdk/README.md), [docs index](./docs/README.md).
+<!-- aegisora:demo-start -->
+## See it work
+
+```bash
+pnpm install --frozen-lockfile
+pnpm build
+pnpm demo
+```
+
+This is real output from [`examples/quickstart/demo.cjs`](./examples/quickstart/demo.cjs). The refund tool and the out-of-contract tool never execute.
+
+```text
+AEGISORA DEMO: runtime decisions before execution
+
+1. crm.lookup (in contract)          ALLOW    -> {"customerId":"customer-42","status":"active"}
+2. payments.refund (needs approval)  DENIED   -> [ENFORCEMENT:ESCALATE] Execution requires permission review.
+3. crm.lookup again                  ALLOW    -> {"customerId":"customer-43","status":"active"}
+4. crm.lookup over maxExecutions     DENIED   -> [ENFORCEMENT:BLOCK] Task contract execution limit reached: support-task-v1
+5. db.drop (outside contract)        DENIED   -> Tool is not permitted by task contract: db.drop
+
+crm.lookup executions                2
+payments.refund executions           0
+db.drop executions                   0
+DEMO_RESULT=PASS
+```
+
+### Add it to your agent
+
+```js
+const { AegisoraClient } = require("@aegisora/sdk");
+
+const aegisora = new AegisoraClient();
+aegisora.agent({ name: "my-agent" });
+
+const [lookup] = aegisora.protectTools({
+  agentId: "my-agent",
+  contract: { contractId: "task-1", agentId: "my-agent", allowedTools: ["crm.lookup"], maxExecutions: 5 },
+  tools: [{ name: "crm.lookup", description: "Read one record.", async execute(input) { return { id: input.id }; } }],
+});
+
+await lookup.execute({ id: "customer-42" }); // governed call
+```
+
+Any tool not listed in `allowedTools` is rejected when it is registered. Tools in `approvalRequiredTools` stop at `ESCALATE` until a named human approves.
+<!-- aegisora:demo-end -->
 ## Verify it yourself
 
 Requirements: Node.js 22 or later and pnpm 11 (see `packageManager` in `package.json`).

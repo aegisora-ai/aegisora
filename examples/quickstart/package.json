@@ -6,7 +6,8 @@
   "license": "MIT",
   "scripts": {
     "start": "node v4.5-secure-tools.cjs",
-    "test": "node v4.5-secure-tools.cjs"
+    "test": "node v4.5-secure-tools.cjs",
+    "demo": "node demo.cjs"
   },
   "dependencies": {
     "@aegisora/sdk": "workspace:*"
