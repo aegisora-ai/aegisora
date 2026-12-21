@@ -222,7 +222,7 @@ Examples include:
 
 Security vulnerabilities should **not** be disclosed through public governance discussions.
 
-Follow [`Security Policy`](./docs/security/validation.md) for vulnerability reporting.
+Follow [`Security Policy`](./SECURITY.md) for vulnerability reporting.
 
 Security considerations may justify confidential review when public discussion would increase exploitation risk.
 
@@ -422,7 +422,7 @@ The governance model exists to protect a few simple principles:
 * [`README.md`](./README.md)
 * [`Architecture documentation`](./docs/)
 * [`CONTRIBUTING.md`](./CONTRIBUTING.md)
-* [`Security Policy`](./docs/security/validation.md)
+* [`Security Policy`](./SECURITY.md)
 * [`ROADMAP.md`](./ROADMAP.md)
 * [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md)
 
