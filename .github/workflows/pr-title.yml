@@ -1,0 +1,23 @@
+name: PR Title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Conventional Commit title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if echo "$TITLE" | grep -Eq '^(feat|fix|docs|chore|ci|deps|test|refactor|perf|build|style|revert)(\([a-zA-Z0-9._/-]+\))?!?: .+'; then
+            echo "PR title OK"
+          else
+            echo "::error::PR title must look like 'fix(runtime): reject empty tool name'. Types: feat, fix, docs, chore, ci, deps, test, refactor, perf, build, style, revert."
+            exit 1
+          fi
