@@ -1,0 +1,29 @@
+name: Python client
+
+on:
+  push:
+    branches: [main]
+    paths: ["sdk/python/**", "core/**.py", ".github/workflows/python-client.yml"]
+  pull_request:
+    paths: ["sdk/python/**", "core/**.py", ".github/workflows/python-client.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -e "sdk/python[dev]" fastapi uvicorn
+      - name: Unit tests
+        run: python -m pytest sdk/python -q
+      - name: Live demo against the data plane
+        run: |
+          python -m uvicorn core.main:app --port 8765 &
+          for i in $(seq 1 20); do curl -sf http://127.0.0.1:8765/health && break; sleep 1; done
+          python sdk/python/examples/demo.py http://127.0.0.1:8765
