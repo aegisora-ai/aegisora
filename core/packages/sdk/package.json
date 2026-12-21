@@ -19,8 +19,8 @@
         "@aegisora/security-engine": "workspace:*"
     },
     "devDependencies": {
-        "@types/node": "20.19.43",
-        "typescript": "^5"
+        "@types/node": "26.6.12",
+        "typescript": "^7"
     },
     "exports": {
         ".": {

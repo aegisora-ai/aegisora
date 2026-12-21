@@ -14,7 +14,7 @@
         "@aegisora/core": "workspace:*"
     },
     "devDependencies": {
-        "typescript": "^5"
+        "typescript": "^7"
     },
     "exports": {
         ".": {

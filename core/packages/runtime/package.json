@@ -30,9 +30,9 @@
         "@supabase/supabase-js": "2.120.1"
     },
     "devDependencies": {
-        "@types/node": "^20.19.43",
+        "@types/node": "^26.6.12",
         "tsx": "^4",
-        "typescript": "^5"
+        "typescript": "^7"
     },
     "files": [
         "dist",
