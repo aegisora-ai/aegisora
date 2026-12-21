@@ -11,7 +11,8 @@
     "test": "pnpm --filter \"@aegisora/*\" test",
     "verify": "pnpm build && pnpm typecheck && pnpm test",
     "test:live": "pnpm --filter \"@aegisora/runtime\" test:live",
-    "test:conformance": "node contracts/conformance/v1alpha1/semantic-invariants.cjs"
+    "test:conformance": "node contracts/conformance/v1alpha1/semantic-invariants.cjs",
+    "demo": "pnpm --filter @aegisora/example-quickstart demo"
   },
   "devDependencies": {
     "yaml": "^2.9.1"

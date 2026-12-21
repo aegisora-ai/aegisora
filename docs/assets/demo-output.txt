@@ -1,0 +1,12 @@
+AEGISORA DEMO: runtime decisions before execution
+
+1. crm.lookup (in contract)          ALLOW    -> {"customerId":"customer-42","status":"active"}
+2. payments.refund (needs approval)  DENIED   -> [ENFORCEMENT:ESCALATE] Execution requires permission review.
+3. crm.lookup again                  ALLOW    -> {"customerId":"customer-43","status":"active"}
+4. crm.lookup over maxExecutions     DENIED   -> [ENFORCEMENT:BLOCK] Task contract execution limit reached: support-task-v1
+5. db.drop (outside contract)        DENIED   -> Tool is not permitted by task contract: db.drop
+
+crm.lookup executions                2
+payments.refund executions           0
+db.drop executions                   0
+DEMO_RESULT=PASS
