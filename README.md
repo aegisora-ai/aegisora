@@ -134,6 +134,8 @@ pnpm test
 pnpm --filter @aegisora/example-langgraph-agent-governance test
 ```
 
+For Python, the [CrewAI example](./examples/crewai-agent-governance) runs a crew against the Python data plane.
+
 Each claim, the test behind it and the command to reproduce it are listed in the [evidence index](./docs/evidence/README.md).
 
 ## Canonical control plane (5.0, opt-in)
