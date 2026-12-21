@@ -6,6 +6,10 @@
 
 Every agent action gets a decision before it executes: `ALLOW`, `BLOCK` or `ESCALATE`.
 
+<p align="center"><img src="./docs/assets/demo-output.svg" alt="pnpm demo: ALLOW, ESCALATE and BLOCK decisions" width="760"></p>
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/aegisora-ai/aegisora) Try it in your browser: no install, `pnpm demo` runs automatically.
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/aegisora-ai/aegisora/ci.yml?branch=main&label=CI)](https://github.com/aegisora-ai/aegisora/actions)
 [![Release](https://img.shields.io/github/v/release/aegisora-ai/aegisora?label=release)](https://github.com/aegisora-ai/aegisora/releases)
