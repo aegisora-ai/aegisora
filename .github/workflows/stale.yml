@@ -1,0 +1,29 @@
+name: Stale reminder
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Label and remind (never closes anything)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cutoff=$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          gh pr list --state open --limit 200 --json number,updatedAt,labels,isDraft \
+            --jq ".[] | select(.updatedAt < \"$cutoff\") | select(.isDraft == false) | select(all(.labels[]; .name != \"stale\")) | .number" |
+          while read -r n; do
+            gh pr edit "$n" --add-label stale
+            gh pr comment "$n" --body "This pull request has had no activity for 30 days. Is it still in progress? If you need a review or help with a rebase, say so here and a maintainer will help. Nothing is closed automatically."
+          done
