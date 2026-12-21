@@ -195,3 +195,11 @@ Companies can test Aegisora on a real agent workflow in a free pilot. See [docs/
 ## License
 
 [MIT](./LICENSE)
+
+## Star history
+
+[![Star History Chart](https://api.star-history.com/svg?repos=aegisora-ai/aegisora&type=Date)](https://star-history.com/#aegisora-ai/aegisora&Date)
+
+## Contributors
+
+[![Contributors](https://contrib.rocks/image?repo=aegisora-ai/aegisora)](https://github.com/aegisora-ai/aegisora/graphs/contributors)

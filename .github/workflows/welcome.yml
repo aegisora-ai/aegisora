@@ -1,0 +1,32 @@
+name: Welcome
+
+on:
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [opened]
+
+permissions: read-all
+
+jobs:
+  welcome:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          IS_PR: ${{ github.event_name == 'pull_request_target' }}
+          ASSOC: ${{ github.event.issue.author_association || github.event.pull_request.author_association }}
+        run: |
+          if [ "$ASSOC" = "OWNER" ] || [ "$ASSOC" = "MEMBER" ]; then exit 0; fi
+          if [ "$IS_PR" = "true" ]; then
+            gh pr comment "$NUMBER" --body "Thanks for the pull request. CI runs automatically. Please make sure pnpm verify passes and pnpm demo prints DEMO_RESULT=PASS. A maintainer will review soon."
+          else
+            gh issue edit "$NUMBER" --add-label needs-triage
+            gh issue comment "$NUMBER" --body "Thanks for opening this. A maintainer will triage it soon. Questions and ideas are also welcome in Discussions."
+          fi

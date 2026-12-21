@@ -1,0 +1,12 @@
+changelog:
+  categories:
+    - title: Features
+      labels: [enhancement, feature, integration]
+    - title: Security
+      labels: [security-research, security]
+    - title: Documentation
+      labels: [docs, documentation]
+    - title: Examples
+      labels: [examples]
+    - title: Other changes
+      labels: ["*"]
