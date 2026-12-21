@@ -554,9 +554,6 @@ Merge
 # Install dependencies
 pnpm install
 
-# Run the quickstart demo (after pnpm build)
-pnpm demo
-
 # Type check
 pnpm typecheck
 
@@ -565,6 +562,9 @@ pnpm test
 
 # Build
 pnpm build
+
+# Run the quickstart demo (after pnpm build)
+pnpm demo
 
 # Run the full verification pipeline
 pnpm verify
