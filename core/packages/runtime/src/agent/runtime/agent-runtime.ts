@@ -179,6 +179,8 @@ export class AgentRuntime {
       options.rateLimitStore,
     );
 
+    // Intentionally share a single rate-limit store across tool and provider
+    // enforcement gates so per-agent calls count toward the same window.
     if (options.rateLimitStore) {
       this.providerGateway.configureRateLimitStore(
         options.rateLimitStore,

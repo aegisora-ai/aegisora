@@ -131,7 +131,84 @@ async function main(): Promise<void> {
       () => new FileRateLimitStore(conflictPath),
       /both deleted and timestamps at line 1/i,
     );
+
+    // Corrupt non-last line still throws even if the last line is torn.
+    const corruptMiddlePath = join(dir, "corrupt-middle.jsonl");
+    writeFileSync(
+      corruptMiddlePath,
+      `{bad-middle\n${JSON.stringify({ key: "agent-a", timestamps: [1] })}\n`,
+      "utf8",
+    );
+    assert.throws(
+      () => new FileRateLimitStore(corruptMiddlePath),
+      /invalid JSON at line 1/i,
+    );
+
+    // Schema-invalid JSON on the last line still throws even without newline.
+    const badLastSchemaPath = join(dir, "bad-last-schema.jsonl");
+    writeFileSync(
+      badLastSchemaPath,
+      JSON.stringify({ key: "agent-a", timestamps: ["bad"] }),
+      "utf8",
+    );
+    assert.throws(
+      () => new FileRateLimitStore(badLastSchemaPath),
+      /invalid timestamps at line 1/i,
+    );
+
+    // Torn unterminated last line (crash mid-append) is dropped and compacted.
+    const tornPath = join(dir, "torn-last.jsonl");
+    writeFileSync(
+      tornPath,
+      `${JSON.stringify({ key: "agent-a", timestamps: [100, 200] })}\n{"key":"agent-b","timesta`,
+      "utf8",
+    );
+    const recovered = new FileRateLimitStore(tornPath);
+    assert.equal(recovered.size, 1);
+    assert.deepEqual(recovered.get("agent-a"), [100, 200]);
+    assert.equal(lineCount(tornPath), 1);
+
+    // Subsequent writes after recovery append cleanly and survive reload.
+    recovered.set("agent-b", [300]);
+    const afterWrite = new FileRateLimitStore(tornPath);
+    assert.deepEqual(afterWrite.get("agent-a"), [100, 200]);
+    assert.deepEqual(afterWrite.get("agent-b"), [300]);
   });
+
+  // 4b. Write failure fails closed: tool handler does not execute.
+  await withEnv(
+    {
+      AEGISORA_RATE_LIMIT_MAX: "5",
+      AEGISORA_RATE_LIMIT_WINDOW_MS: "60000",
+    },
+    async () => {
+      let handlerRuns = 0;
+      const failingStore = new MemoryRateLimitStore();
+      failingStore.set = () => {
+        throw new Error("ENOSPC: no space left on device");
+      };
+      const runtime = new AgentRuntime({ rateLimitStore: failingStore });
+      runtime.createAgent("fail-closed-agent");
+      runtime.registerTool({
+        name: "counting-tool",
+        description: "Counts invocations",
+        execute: async () => {
+          handlerRuns++;
+          return "should-not-run";
+        },
+      });
+      await assert.rejects(
+        () =>
+          runtime.executeRegisteredTool(
+            "fail-closed-agent",
+            "counting-tool",
+            "ping",
+          ),
+        /ENOSPC/i,
+      );
+      assert.equal(handlerRuns, 0);
+    },
+  );
 
   // 5. Limits survive restart with FileRateLimitStore via checkAgentRateLimit.
   await withEnv(
@@ -258,6 +335,32 @@ async function main(): Promise<void> {
         const first = checkAgentRateLimit(gate, "direct-agent");
         assert.equal(first.allowed, true);
         assert.equal(memStore.size, 1);
+
+        // AgentRuntime shares the configured rateLimitStore across both its
+        // tool gate and providerGateway gate (same per-agent window).
+        const sharedStore = new MemoryRateLimitStore();
+        const sharedRuntime = new AgentRuntime({ rateLimitStore: sharedStore });
+        sharedRuntime.createAgent("shared-window-agent");
+        await sharedRuntime.executeRegisteredTool(
+          "shared-window-agent",
+          "echo",
+          "first",
+        );
+        await sharedRuntime.executeRegisteredTool(
+          "shared-window-agent",
+          "echo",
+          "second",
+        );
+        const gateway = sharedRuntime.getProviderGateway();
+        const gatewayGate = (
+          gateway as unknown as { enforcement: object }
+        ).enforcement;
+        const blockedOnGateway = checkAgentRateLimit(
+          gatewayGate,
+          "shared-window-agent",
+        );
+        assert.equal(blockedOnGateway.allowed, false);
+        assert.equal(blockedOnGateway.limit, 2);
       });
     },
   );

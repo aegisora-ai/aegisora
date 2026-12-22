@@ -126,6 +126,19 @@ type PersistedEntry =
  * Each set() / delete() appends a complete entry line. The file is replayed
  * on construction (last entry for a key wins), and atomically compacted once
  * line count grows well past the active key count.
+ *
+ * Operational constraints:
+ * - Single-process only: there is no cross-process file lock. Two processes
+ *   pointing at the same file keep independent in-memory maps, so neither
+ *   enforces the combined limit and compaction (rename) can discard concurrent
+ *   appends from another process.
+ * - Fail-closed writes: if appending or compacting throws (e.g. disk full or
+ *   permission error), the error propagates out of checkAgentRateLimit() so
+ *   the enforcement gate rejects the request without executing the tool.
+ * - Torn trailing line recovery: if the final non-empty line is not terminated
+ *   by a newline and fails JSON.parse (a crash mid-append), it is dropped and
+ *   the file is compacted. Any corrupt terminated line, non-final line, or
+ *   schema-invalid JSON line still throws.
  */
 export class FileRateLimitStore implements RateLimitStore {
   private readonly hits = new Map<string, number[]>();
@@ -149,32 +162,42 @@ export class FileRateLimitStore implements RateLimitStore {
       throw error;
     }
 
-    const lines = raw.split(/\r?\n/);
-    lines.forEach((line, index) => {
-      if (line.trim() === "") {
-        return;
+    const terminatedByNewline = raw.endsWith("\n");
+    const nonEmptyLines: Array<{ text: string; lineNumber: number }> = [];
+    raw.split(/\r?\n/).forEach((line, index) => {
+      if (line.trim() !== "") {
+        nonEmptyLines.push({ text: line, lineNumber: index + 1 });
       }
-      this.lineCount++;
+    });
 
+    let droppedTornLastLine = false;
+    nonEmptyLines.forEach(({ text, lineNumber }, pos) => {
+      const isLastLine = pos === nonEmptyLines.length - 1;
       let parsed: unknown;
       try {
-        parsed = JSON.parse(line);
+        parsed = JSON.parse(text);
       } catch {
-        throw invalidLine("invalid JSON", this.filePath, index + 1);
+        if (isLastLine && !terminatedByNewline) {
+          droppedTornLastLine = true;
+          return;
+        }
+        throw invalidLine("invalid JSON", this.filePath, lineNumber);
       }
+
+      this.lineCount++;
 
       if (!isRecord(parsed)) {
-        throw invalidLine("a non-object", this.filePath, index + 1);
+        throw invalidLine("a non-object", this.filePath, lineNumber);
       }
 
-      const key = validateKey(parsed.key, this.filePath, index + 1);
+      const key = validateKey(parsed.key, this.filePath, lineNumber);
 
       if (parsed.deleted === true) {
         if (parsed.timestamps !== undefined) {
           throw invalidLine(
             "both deleted and timestamps",
             this.filePath,
-            index + 1,
+            lineNumber,
           );
         }
         this.hits.delete(key);
@@ -182,16 +205,20 @@ export class FileRateLimitStore implements RateLimitStore {
       }
 
       if (parsed.deleted !== undefined) {
-        throw invalidLine("an invalid deleted flag", this.filePath, index + 1);
+        throw invalidLine("an invalid deleted flag", this.filePath, lineNumber);
       }
 
       const timestamps = validateTimestamps(
         parsed.timestamps,
         this.filePath,
-        index + 1,
+        lineNumber,
       );
       this.hits.set(key, timestamps);
     });
+
+    if (droppedTornLastLine) {
+      this.compact();
+    }
   }
 
   private append(entry: PersistedEntry): void {
