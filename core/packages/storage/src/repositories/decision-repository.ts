@@ -5,47 +5,10 @@
  * for runtime decisions and evaluations.
  */
 
+import { enqueueRepositoryMutation } from "../mutation-queue";
 import type { DecisionStorageRecord, StorageAdapter } from "../types/storage";
 
 const VALID_DECISIONS = new Set<string>(["ALLOW", "BLOCK", "ESCALATE"]);
-const REPOSITORY_QUEUE_SYMBOL = Symbol.for(
-  "aegisora.storage.repositoryMutationQueue",
-);
-const FALLBACK_QUEUES = new WeakMap<StorageAdapter, Promise<void>>();
-
-type QueuedStorageAdapter = StorageAdapter & {
-  [REPOSITORY_QUEUE_SYMBOL]?: Promise<void>;
-};
-
-function enqueueRepositoryMutation<R>(
-  storage: StorageAdapter,
-  fn: () => Promise<R>,
-): Promise<R> {
-  const target = storage as QueuedStorageAdapter;
-  const current =
-    target[REPOSITORY_QUEUE_SYMBOL] ??
-    FALLBACK_QUEUES.get(storage) ??
-    Promise.resolve();
-  const next = current.then(fn, fn);
-  const settled = next.then(
-    () => undefined,
-    () => undefined,
-  );
-
-  if (Object.isExtensible(target)) {
-    Object.defineProperty(target, REPOSITORY_QUEUE_SYMBOL, {
-      value: settled,
-      writable: true,
-      configurable: true,
-      enumerable: false,
-    });
-  } else {
-    FALLBACK_QUEUES.set(storage, settled);
-  }
-
-  return next;
-}
-
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;

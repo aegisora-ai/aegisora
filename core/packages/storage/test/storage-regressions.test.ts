@@ -372,9 +372,10 @@ async function verifySharedAdapterIsolation(
 
 async function verifyCreateCollisionsAndValidation(
   storage: StorageAdapter,
+  decisionStorage: StorageAdapter = storage,
 ): Promise<void> {
   const agents = new AgentRepository(storage);
-  const decisions = new DecisionRepository(storage);
+  const decisions = new DecisionRepository(decisionStorage);
   const now = new Date("2026-12-07T01:00:00.000Z");
 
   const agent: AgentStorageRecord = {
@@ -503,6 +504,27 @@ async function verifyCreateCollisionsAndValidation(
     1,
   );
 
+  const winner = raceResults.find((result) => result.status === "fulfilled");
+  assert.deepEqual(await storage.find({ id: "race-id" }), winner?.value);
+
+  // A concurrent retry may use a new record ID for the same request.
+  const retry = { ...decision, id: "retry-original", requestId: "retried-request" };
+  const retries = await Promise.allSettled([
+    new DecisionRepository(storage).create(retry),
+    decisions.create({ ...retry, id: "retry-duplicate" }),
+  ]);
+  assert.deepEqual(retries.map((result) => result.status).sort(), ["fulfilled", "rejected"]);
+  const rejected = retries.find((result) => result.status === "rejected");
+  assert.match(String(rejected?.reason), /requestId.*already exists/);
+  assert.equal(
+    (await decisions.list()).filter((record) => record.requestId === retry.requestId).length,
+    1,
+  );
+
+  // The collision must not stall later operations on the same store.
+  const fresh = { ...decision, id: "after-error", requestId: "after-error" };
+  assert.deepEqual(await decisions.create(fresh), fresh);
+
   // Malformed records are rejected by create() before touching storage.
   await assert.rejects(
     agents.create({
@@ -539,6 +561,11 @@ async function testSharedStorageEntityIsolationAndCollisions(): Promise<void> {
     );
     await verifyCreateCollisionsAndValidation(
       new FileStore(join(dir, "collisions.json")),
+    );
+    const sharedPath = join(dir, "shared-path.json");
+    await verifyCreateCollisionsAndValidation(
+      new FileStore(sharedPath),
+      new FileStore(relative(process.cwd(), sharedPath)),
     );
   } finally {
     await rm(dir, { recursive: true, force: true });

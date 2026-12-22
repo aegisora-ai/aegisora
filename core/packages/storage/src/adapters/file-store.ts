@@ -11,6 +11,8 @@ import {
   resolve,
 } from "node:path";
 
+import { enqueueByPath, repositoryFilePath } from "../mutation-queue";
+
 import type {
   StorageAdapter,
   StorageQuery,
@@ -28,19 +30,8 @@ export class FileStore implements StorageAdapter {
     this.filePath = resolve(filePath);
   }
 
-  private enqueue<R>(fn: () => Promise<R>): Promise<R> {
-    const previous = pendingByPath.get(this.filePath) ?? Promise.resolve();
-    const next = previous.then(fn, fn);
-    pendingByPath.set(this.filePath, next);
-
-    const release = () => {
-      // A later operation may already own the queue.
-      if (pendingByPath.get(this.filePath) === next) {
-        pendingByPath.delete(this.filePath);
-      }
-    };
-    void next.then(release, release);
-    return next;
+  get [repositoryFilePath](): string {
+    return this.filePath;
   }
 
   private async readRecords():
@@ -129,7 +120,7 @@ export class FileStore implements StorageAdapter {
   async save<T extends StorageRecord>(
     record: T,
   ): Promise<T> {
-    return this.enqueue(async () => {
+    return enqueueByPath(pendingByPath, this.filePath, async () => {
       const records =
         await this.readRecords();
 
@@ -156,7 +147,7 @@ export class FileStore implements StorageAdapter {
   async find<T extends StorageRecord>(
     query: StorageQuery,
   ): Promise<T | null> {
-    return this.enqueue(async () => {
+    return enqueueByPath(pendingByPath, this.filePath, async () => {
       const records =
         await this.readRecords();
 
@@ -200,7 +191,7 @@ export class FileStore implements StorageAdapter {
 
   async list<T extends StorageRecord>():
     Promise<T[]> {
-    return this.enqueue(async () =>
+    return enqueueByPath(pendingByPath, this.filePath, async () =>
       (await this.readRecords()) as T[],
     );
   }
@@ -208,7 +199,7 @@ export class FileStore implements StorageAdapter {
   async delete(
     id: string,
   ): Promise<boolean> {
-    return this.enqueue(async () => {
+    return enqueueByPath(pendingByPath, this.filePath, async () => {
       const records =
         await this.readRecords();
 
