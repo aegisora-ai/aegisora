@@ -6,6 +6,16 @@ a:number[],
 b:number[]
 ){
 
+if(
+a.length !== b.length
+){
+
+throw new Error(
+`Vector dimension mismatch: ${a.length} !== ${b.length}`
+);
+
+}
+
 
 let dot=0;
 
