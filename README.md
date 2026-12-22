@@ -128,7 +128,7 @@ pnpm build
 pnpm test
 ```
 
-`pnpm test` runs the runtime suite, the core suite (`CORE_TESTS_PASSED=N/N`) and the LangGraph example (`EXAMPLE_RESULT=PASS`). To run only the example:
+`pnpm test` runs the runtime suite, the core suite (`CORE_TESTS_PASSED=N/N`) and the [LangGraph example](./examples/langgraph-agent-governance) (`EXAMPLE_RESULT=PASS`). To run only the example:
 
 ```bash
 pnpm --filter @aegisora/example-langgraph-agent-governance test
