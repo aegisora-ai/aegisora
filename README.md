@@ -17,7 +17,7 @@ Every agent action gets a decision before it executes: `ALLOW`, `BLOCK` or `ESCA
 [![CodeQL](https://img.shields.io/github/actions/workflow/status/aegisora-ai/aegisora/codeql.yml?branch=main&label=CodeQL)](https://github.com/aegisora-ai/aegisora/security/code-scanning)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/aegisora-ai/aegisora/badge)](https://scorecard.dev/viewer/?uri=github.com/aegisora-ai/aegisora)
 
-[Troubleshooting](./docs/troubleshooting.md) · [Evidence](./docs/evidence/README.md) · [Policies](./docs/policies.md) · [Security policy](./SECURITY.md) · [Architecture](./docs/ARCHITECTURE.md) · [Threat model](./docs/security/THREAT_MODEL.md) · [Changelog](./CHANGELOG.md) · [Live demo](https://www.aegisora.org/) · [Discord](https://discord.gg/8CM3PpQRT5)
+[Troubleshooting](./docs/troubleshooting.md) · [Evidence](./docs/evidence/README.md) · [Policies](./docs/policies.md) · [Python data plane](./docs/python-data-plane.md) · [Security policy](./SECURITY.md) · [Architecture](./docs/ARCHITECTURE.md) · [Threat model](./docs/security/THREAT_MODEL.md) · [Changelog](./CHANGELOG.md) · [Live demo](https://www.aegisora.org/) · [Discord](https://discord.gg/8CM3PpQRT5)
 
 </div>
 
