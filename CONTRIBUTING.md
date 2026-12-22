@@ -16,12 +16,12 @@ Please read these documents before making a contribution:
 
 * [`README.md`](./README.md)
 * [`Architecture documentation`](./docs/)
-* [`Security Policy`](./docs/security/validation.md)
+* [`Security Policy`](./SECURITY.md)
 * [`GOVERNANCE.md`](./GOVERNANCE.md)
 * [`ROADMAP.md`](./ROADMAP.md)
 * [`LICENSE`](./LICENSE)
 
-For security vulnerabilities, **do not open a public issue**. Follow the process in [`Security Policy`](./docs/security/validation.md).
+For security vulnerabilities, **do not open a public issue**. Follow the process in [`Security Policy`](./SECURITY.md).
 
 ---
 
@@ -83,11 +83,11 @@ Avoid unnecessary abstraction, duplicated logic, hidden behavior, and breaking c
 
 Before starting development, make sure you have:
 
-* Node.js 18 or newer
+* Node.js 22 or newer (see `engines` in `package.json`)
 * pnpm
 * Git
 
-The repository currently uses pnpm and Turbo-based project scripts. See `package.json` for the canonical command definitions.
+The repository is a pnpm workspace (see `pnpm-workspace.yaml`). See the root `package.json` for the canonical command definitions.
 
 ### Clone the Repository
 
@@ -102,16 +102,13 @@ cd aegisora
 pnpm install
 ```
 
-### Start the Development Server
+### Build and Run the Demo
+
+The root workspace has no development server. To build the packages and see Aegisora make decisions, run:
 
 ```bash
-pnpm dev
-```
-
-Open the local application at:
-
-```text
-http://localhost:3000
+pnpm build
+pnpm demo
 ```
 
 ---
@@ -122,16 +119,12 @@ Some parts of Aegisora require environment variables.
 
 When environment configuration is required:
 
-1. Copy the example environment file when available.
+1. Copy the example environment file if a package or example provides one.
 2. Add local credentials only to your local environment.
 3. Never commit secrets to Git.
 4. Never include API keys, tokens, passwords, or private credentials in issues or pull requests.
 
-Example:
-
-```bash
-cp .env.example .env.local
-```
+The default installation requires no provider API key.
 
 Never commit:
 
@@ -147,7 +140,7 @@ or any other file containing secrets.
 
 Before opening a pull request, run the relevant checks locally.
 
-The repository currently provides scripts for build, lint, test, type checking, and verification.
+The repository currently provides scripts for build, test, type checking, and verification.
 
 ### Type Checking
 
@@ -159,12 +152,6 @@ pnpm typecheck
 
 ```bash
 pnpm test
-```
-
-### Linting
-
-```bash
-pnpm lint
 ```
 
 ### Build
@@ -310,7 +297,6 @@ Before submitting:
 * [ ] The change is focused on one problem.
 * [ ] Tests were added or updated where appropriate.
 * [ ] Type checking passes.
-* [ ] Linting passes.
 * [ ] Relevant tests pass.
 * [ ] The project builds successfully.
 * [ ] Documentation was updated when needed.
@@ -411,7 +397,7 @@ Examples include:
 
 Do **not** publicly disclose exploitable vulnerabilities through GitHub issues or pull requests.
 
-Follow [`Security Policy`](./docs/security/validation.md) for vulnerability reporting.
+Follow [`Security Policy`](./SECURITY.md) for vulnerability reporting.
 
 Security-sensitive changes may receive additional review before merging.
 
@@ -568,12 +554,6 @@ Merge
 # Install dependencies
 pnpm install
 
-# Start development
-pnpm dev
-
-# Lint
-pnpm lint
-
 # Type check
 pnpm typecheck
 
@@ -582,6 +562,9 @@ pnpm test
 
 # Build
 pnpm build
+
+# Run the quickstart demo (after pnpm build)
+pnpm demo
 
 # Run the full verification pipeline
 pnpm verify
