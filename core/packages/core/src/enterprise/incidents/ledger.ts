@@ -62,10 +62,12 @@ export class EnterpriseIncidentLedger {
       new Date();
 
     const createdAt =
-      input.createdAt
-        ? new Date(
-            input.createdAt.getTime(),
-          )
+      input.createdAt !== undefined
+        ? input.createdAt instanceof Date
+          ? new Date(
+              input.createdAt.getTime(),
+            )
+          : input.createdAt
         : now;
 
     const incident:
@@ -116,9 +118,11 @@ export class EnterpriseIncidentLedger {
         createdAt,
 
         updatedAt:
-          new Date(
-            createdAt.getTime(),
-          ),
+          createdAt instanceof Date
+            ? new Date(
+                createdAt.getTime(),
+              )
+            : createdAt,
 
         metadata:
           cloneIncidentMetadata(
@@ -273,16 +277,22 @@ export class EnterpriseIncidentLedger {
 
         acknowledgedAt:
           nextStatus ===
-            "ACKNOWLEDGED"
-            ? current.acknowledgedAt ??
-              now
-            : current.acknowledgedAt,
+            "OPEN"
+            ? undefined
+            : nextStatus ===
+                "ACKNOWLEDGED"
+              ? current.acknowledgedAt ??
+                now
+              : current.acknowledgedAt,
 
         resolvedAt:
           nextStatus ===
-            "RESOLVED"
-            ? now
-            : current.resolvedAt,
+            "OPEN"
+            ? undefined
+            : nextStatus ===
+                "RESOLVED"
+              ? now
+              : current.resolvedAt,
 
         closedAt:
           nextStatus ===
