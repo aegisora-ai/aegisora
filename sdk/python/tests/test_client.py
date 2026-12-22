@@ -1,7 +1,11 @@
+import asyncio
+import inspect
+import json
+
 import httpx
 import pytest
 
-from aegisora_client import AegisoraClient, AegisoraError, ToolCallDenied
+from aegisora_client import AegisoraClient, AegisoraError, AsyncAegisoraClient, ToolCallDenied
 
 
 def make_client(handler):
@@ -95,3 +99,81 @@ def test_unserializable_arguments_fail_closed():
     client = make_client(lambda r: httpx.Response(200, json=decision_body("ALLOW", True)))
     with pytest.raises(AegisoraError):
         client.intercept("search", arguments={"x": object()})
+
+
+def test_async_tool_waits_for_allow():
+    async def run():
+        requested = asyncio.Event()
+        respond = asyncio.Event()
+        calls = []
+
+        async def handler(request):
+            if request.url.path == "/health":
+                return httpx.Response(200, json={"status": "ok"})
+            assert request.url.path == "/intercept"
+            assert json.loads(request.content) == {
+                "tenant_id": "tenant-demo",
+                "tool": "search",
+                "action": "read",
+                "arguments": {"query": "cats"},
+            }
+            requested.set()
+            await respond.wait()
+            return httpx.Response(200, json=decision_body("ALLOW", True))
+
+        async with AsyncAegisoraClient("tenant-demo", transport=httpx.MockTransport(handler)) as client:
+            assert await client.health() == {"status": "ok"}
+
+            @client.protect("search", action="read")
+            async def search(query):
+                calls.append(query)
+                return "ok"
+
+            assert inspect.iscoroutinefunction(search)
+            pending = search(query="cats")
+            assert not requested.is_set()
+            task = asyncio.create_task(pending)
+            try:
+                await asyncio.wait_for(requested.wait(), timeout=2)
+                assert calls == []
+            finally:
+                respond.set()
+                result = await task
+
+            assert result == "ok"
+            assert calls == ["cats"]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "error"),
+    [
+        (200, decision_body("BLOCK", False), ToolCallDenied),
+        (200, decision_body("ESCALATE", True), ToolCallDenied),
+        (200, {"decision": "ALLOW"}, ToolCallDenied),
+        (200, {"allowed": True}, AegisoraError),
+        (500, decision_body("ALLOW", True), AegisoraError),
+        (None, None, AegisoraError),
+    ],
+)
+def test_async_tool_only_runs_after_allow(status, body, error):
+    async def run():
+        calls = []
+
+        async def handler(request):
+            if status is None:
+                raise httpx.ConnectError("down", request=request)
+            return httpx.Response(status, json=body)
+
+        async with AsyncAegisoraClient("tenant-demo", transport=httpx.MockTransport(handler)) as client:
+            @client.protect("search")
+            async def search(query):
+                calls.append(query)
+
+            with pytest.raises(error) as caught:
+                await search("cats")
+            assert type(caught.value) is error
+            assert calls == []
+
+    asyncio.run(run())

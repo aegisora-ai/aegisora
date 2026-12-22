@@ -16,6 +16,30 @@ If the service cannot be reached, answers with an error status, or returns a mal
 
     search("agents")          # runs only if the service answers ALLOW
 
+## Async tools
+
+Use `AsyncAegisoraClient` in an async application. The decorated function stays
+a coroutine function, and awaiting it requests a decision before the tool body runs.
+Reuse the client across calls and close it with `async with` or `await client.aclose()`.
+
+```python
+import asyncio
+
+from aegisora_client import AsyncAegisoraClient
+
+
+async def main():
+    async with AsyncAegisoraClient(tenant_id="tenant-demo") as client:
+        @client.protect("search")
+        async def search(query):
+            return f"results for {query}"
+
+        return await search("agents")
+
+
+print(asyncio.run(main()))
+```
+
 ## Run the data plane and the demo
 
 From the repository root:
