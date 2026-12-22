@@ -10,7 +10,7 @@ from __future__ import annotations
 import functools
 import inspect
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Mapping, Optional
+from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, TypeVar
 
 import httpx
 
@@ -36,6 +36,38 @@ class ToolCallDenied(AegisoraError):
     def __init__(self, decision: Decision) -> None:
         super().__init__(f"{decision.decision}: tool '{decision.tool}' was not executed")
         self.decision = decision
+
+
+def _intercept_body(
+    tenant_id: str,
+    tool: str,
+    action: str,
+    arguments: Optional[Mapping[str, Any]],
+    request_id: Optional[str],
+) -> Dict[str, Any]:
+    body: Dict[str, Any] = {
+        "tenant_id": tenant_id,
+        "tool": tool,
+        "action": action,
+        "arguments": dict(arguments or {}),
+    }
+    if request_id is not None:
+        body["request_id"] = request_id
+    return body
+
+
+def _parse_decision(raw: Any) -> Decision:
+    if not isinstance(raw, dict) or not isinstance(raw.get("decision"), str):
+        raise AegisoraError("malformed decision from service, failing closed")
+    return Decision(
+        decision=raw["decision"],
+        allowed=raw.get("allowed") is True and raw["decision"] == "ALLOW",
+        route=raw.get("route"),
+        tenant_id=raw.get("tenant_id"),
+        tool=raw.get("tool"),
+        request_id=raw.get("request_id"),
+        raw=raw,
+    )
 
 
 class AegisoraClient:
@@ -79,32 +111,14 @@ class AegisoraClient:
         arguments: Optional[Mapping[str, Any]] = None,
         request_id: Optional[str] = None,
     ) -> Decision:
-        body: Dict[str, Any] = {
-            "tenant_id": self.tenant_id,
-            "tool": tool,
-            "action": action,
-            "arguments": dict(arguments or {}),
-        }
-        if request_id is not None:
-            body["request_id"] = request_id
+        body = _intercept_body(self.tenant_id, tool, action, arguments, request_id)
         try:
             response = self._http.post("/intercept", json=body)
             response.raise_for_status()
             raw = response.json()
         except (httpx.HTTPError, ValueError, TypeError) as error:
             raise AegisoraError(f"intercept failed, failing closed: {error}") from error
-        if not isinstance(raw, dict) or not isinstance(raw.get("decision"), str):
-            raise AegisoraError("malformed decision from service, failing closed")
-        allowed = raw.get("allowed") is True and raw["decision"] == "ALLOW"
-        return Decision(
-            decision=raw["decision"],
-            allowed=allowed,
-            route=raw.get("route"),
-            tenant_id=raw.get("tenant_id"),
-            tool=raw.get("tool"),
-            request_id=raw.get("request_id"),
-            raw=raw,
-        )
+        return _parse_decision(raw)
 
     def protect(self, tool: str, action: str = "execute") -> Callable[[Callable[..., Any]], Callable[..., Any]]:
         """Decorator: ask the service first, run the function only on ALLOW."""
@@ -119,6 +133,85 @@ class AegisoraClient:
                 if not decision.allowed:
                     raise ToolCallDenied(decision)
                 return fn(*args, **kwargs)
+
+            return wrapper
+
+        return decorator
+
+
+_ToolResult = TypeVar("_ToolResult")
+
+
+class AsyncAegisoraClient:
+    """Use the Python data plane from an async application."""
+
+    def __init__(
+        self,
+        tenant_id: str,
+        base_url: str = "http://127.0.0.1:8000",
+        timeout: float = 5.0,
+        headers: Optional[Mapping[str, str]] = None,
+        transport: Optional[httpx.AsyncBaseTransport] = None,
+    ) -> None:
+        self.tenant_id = tenant_id
+        self._http = httpx.AsyncClient(
+            base_url=base_url.rstrip("/"),
+            timeout=timeout,
+            headers=dict(headers or {}),
+            transport=transport,
+        )
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
+
+    async def __aenter__(self) -> "AsyncAegisoraClient":
+        await self._http.__aenter__()
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        await self._http.__aexit__(*exc)
+
+    async def health(self) -> Dict[str, Any]:
+        try:
+            response = await self._http.get("/health")
+            response.raise_for_status()
+            return dict(response.json())
+        except (httpx.HTTPError, ValueError) as error:
+            raise AegisoraError(f"health check failed: {error}") from error
+
+    async def intercept(
+        self,
+        tool: str,
+        action: str = "execute",
+        arguments: Optional[Mapping[str, Any]] = None,
+        request_id: Optional[str] = None,
+    ) -> Decision:
+        body = _intercept_body(self.tenant_id, tool, action, arguments, request_id)
+        try:
+            response = await self._http.post("/intercept", json=body)
+            response.raise_for_status()
+            raw = response.json()
+        except (httpx.HTTPError, ValueError, TypeError) as error:
+            raise AegisoraError(f"intercept failed, failing closed: {error}") from error
+        return _parse_decision(raw)
+
+    def protect(
+        self, tool: str, action: str = "execute"
+    ) -> Callable[[Callable[..., Awaitable[_ToolResult]]], Callable[..., Awaitable[_ToolResult]]]:
+        """Ask for a decision when the decorated coroutine runs."""
+
+        def decorator(
+            fn: Callable[..., Awaitable[_ToolResult]],
+        ) -> Callable[..., Awaitable[_ToolResult]]:
+            signature = inspect.signature(fn)
+
+            @functools.wraps(fn)
+            async def wrapper(*args: Any, **kwargs: Any) -> _ToolResult:
+                bound = signature.bind(*args, **kwargs)
+                decision = await self.intercept(tool, action, dict(bound.arguments))
+                if not decision.allowed:
+                    raise ToolCallDenied(decision)
+                return await fn(*args, **kwargs)
 
             return wrapper
 
