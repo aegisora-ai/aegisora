@@ -1,0 +1,23 @@
+{
+  "name": "@aegisora/example-openai-agents-sdk-tool-governance",
+  "version": "5.0.0",
+  "private": true,
+  "description": "Runnable OpenAI Agents SDK tool example guarded by the Aegisora SDK.",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "tsx index.ts",
+    "test": "tsx index.ts"
+  },
+  "dependencies": {
+    "@aegisora/sdk": "workspace:*",
+    "@openai/agents": "0.24.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "tsx": "^4",
+    "typescript": "^5"
+  }
+}
