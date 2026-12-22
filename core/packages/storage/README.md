@@ -10,7 +10,9 @@ Provides storage abstractions and repository implementations for governed runtim
 
 `FileStore` resolves relative paths at construction. Instances in the same
 module and Node.js process serialize reads, saves and deletes for each resolved
-path. Different paths can run concurrently. Use a single writer or external
+path. Agent and decision repositories also serialize mutations across adapters
+that share a path, so a concurrent create detects a record saved by an earlier
+create. Different paths can run concurrently. Use a single writer or external
 coordination across processes, worker threads or symlink aliases.
 
 ## Install
