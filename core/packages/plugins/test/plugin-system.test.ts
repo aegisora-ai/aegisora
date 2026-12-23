@@ -400,6 +400,58 @@ async function main() {
   );
   console.log("Post-load mutation immunity & forged context rejection: PASS");
 
+  console.log("[J] Revoking issued PluginContext when load() fails...");
+  let leakedInitContext: any;
+  const leakingFailPlugin = {
+    name: "leaking-fail-plugin",
+    version: "1.0.0",
+    type: "SECURITY" as const,
+    permissions: ["READ_CONTEXT"] as const,
+    async initialize(context: unknown) {
+      leakedInitContext = context;
+      throw new Error("init failed after capturing context");
+    },
+  };
+  await assert.rejects(
+    () => loader.load(leakingFailPlugin),
+    /Failed to initialize plugin leaking-fail-plugin/,
+  );
+  assert.ok(leakedInitContext);
+  assert.throws(
+    () => registry.register(leakingFailPlugin, leakedInitContext),
+    /Invalid or mismatched plugin context/,
+  );
+  assert.equal(registry.has("leaking-fail-plugin"), false);
+
+  let racedContext: any;
+  const racedPlugin = {
+    name: "raced-plugin",
+    version: "1.0.0",
+    type: "SECURITY" as const,
+    permissions: ["READ_CONTEXT"] as const,
+    async initialize(context: unknown) {
+      racedContext = context;
+      // Another caller registers the same name before loader.load() finishes.
+      registry.register({
+        name: "raced-plugin",
+        version: "1.0.0",
+        type: "SECURITY",
+      });
+    },
+  };
+  await assert.rejects(
+    () => loader.load(racedPlugin),
+    /Plugin already registered: raced-plugin/,
+  );
+  assert.ok(racedContext);
+  await loader.unload("raced-plugin");
+  assert.throws(
+    () => registry.register(racedPlugin, racedContext),
+    /Invalid or mismatched plugin context/,
+  );
+  assert.equal(registry.has("raced-plugin"), false);
+  console.log("Failed load context revocation: PASS");
+
   console.log("\nPLUGIN SYSTEM TEST: PASS");
 }
 

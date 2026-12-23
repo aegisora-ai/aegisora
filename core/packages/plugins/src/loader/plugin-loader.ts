@@ -24,6 +24,7 @@ export class PluginLoader {
         `Failed to initialize plugin ${snapshot.name}: ${error instanceof Error ? error.message : String(error)}`,
       );
     } finally {
+      this.registry.revokeContext(context);
       this.pending.delete(snapshot.name);
     }
   }
