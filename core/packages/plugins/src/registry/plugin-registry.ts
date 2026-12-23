@@ -99,6 +99,10 @@ export class PluginRegistry {
     return context;
   }
 
+  revokeContext(context: PluginContext): void {
+    this.issuedContexts.delete(context);
+  }
+
   register(plugin: AegisoraPlugin, context?: PluginContext): PluginContext {
     const snapshot = this.snapshot(plugin);
 
