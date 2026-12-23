@@ -50,6 +50,8 @@ The hosted dashboard at aegisora.org is developed in a separate repository. The 
 npm install @aegisora/sdk
 ```
 
+Save the snippet below as `quickstart.mjs` and run `node quickstart.mjs` (Node.js 22 or later).
+
 ```js
 import { AegisoraClient } from "@aegisora/sdk";
 
