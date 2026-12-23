@@ -41,7 +41,7 @@ test("approvals-console server: serializes concurrent /api/simulate calls, valid
     assert.equal(whoRes.status, 200);
     assert.deepEqual(await whoRes.json(), { actorId: "reviewer", live: false });
 
-    // 3. Non-object JSON bodies (null, array, primitive) return clean 400 without TypeError leak
+    // 3. Non-object JSON bodies (null, array, primitive) return a generic 400 without leaking details
     for (const badBody of ["null", "[]", "42", '"hello"']) {
       const res = await fetch(`${baseUrl}/api/simulate`, {
         method: "POST",
@@ -49,8 +49,7 @@ test("approvals-console server: serializes concurrent /api/simulate calls, valid
         body: badBody,
       });
       assert.equal(res.status, 400);
-      const payload = await res.json();
-      assert.equal(payload.error, "JSON body must be an object");
+      assert.deepEqual(await res.json(), { error: "bad request" });
     }
 
     // 4. Empty / whitespace POST body defaults to {}

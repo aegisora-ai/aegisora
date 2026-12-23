@@ -51,6 +51,12 @@ jobs:
       - name: Test
         run: pnpm test
 
+      - name: Quickstart demo
+        run: pnpm demo
+
+      - name: Approvals console tests
+        run: node --test examples/approvals-console/test/*.test.cjs
+
       - name: Example smoke test
         run: pnpm --filter "@aegisora/example-langgraph-agent-governance" start
 
