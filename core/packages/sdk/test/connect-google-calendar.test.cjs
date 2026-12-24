@@ -162,12 +162,25 @@ test("get_event: validates id, strips unknown fields, and truncates description"
 
   await assert.rejects(() => tool.execute({ id: "../etc/passwd" }), /id is invalid/i);
   await assert.rejects(() => tool.execute({ id: "" }), /id is invalid/i);
-  await assert.rejects(() => tool.execute({ id: "x".repeat(129) }), /id is invalid/i);
+  await assert.rejects(() => tool.execute({ id: "x".repeat(1025) }), /id is invalid/i);
 
   const event = await tool.execute({ id: "evt_123-abc" });
   assert.equal(event.id, "evt_123-abc");
   assert.equal(event.description.length, 20000);
   assert.equal("rawInternalToken" in event, false);
+});
+
+test("get_event: reads a listed event whose id has Google's maximum 1024 characters", async () => {
+  const id = "a".repeat(1024);
+  const c = fakeClient();
+  c.listEvents = async () => [{ id, summary: "Planning" }];
+  const options = googleCalendarConnector(c, base);
+
+  const [listed] = await byName(options, GOOGLE_CALENDAR_TOOL_NAMES.list).execute({});
+  const event = await byName(options, GOOGLE_CALENDAR_TOOL_NAMES.get).execute({ id: listed.id });
+
+  assert.equal(event.id, id);
+  assert.deepEqual(c.calls.get, [id]);
 });
 
 test("create_event: validates summary, ISO timestamps, ordering, bounds, and attendees", async () => {
