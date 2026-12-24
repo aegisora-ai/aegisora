@@ -64,7 +64,10 @@ export class LiteLLMProvider extends BaseProvider {
         {
           model: request.model,
           messages,
-          temperature: request.temperature ?? 0.7,
+          // By default LiteLLM errors if the model does not support temperature.
+          ...(request.temperature !== undefined
+            ? { temperature: request.temperature }
+            : {}),
           max_tokens: request.maxTokens ?? 1000,
         },
         apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
