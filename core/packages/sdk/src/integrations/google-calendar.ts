@@ -63,7 +63,8 @@ export interface GoogleCalendarConnectorOptions {
   readonly allowedAttendeeDomains?: readonly string[];
 }
 
-const EVENT_ID = /^[A-Za-z0-9_-]{1,128}$/;
+// Google Calendar allows event IDs of up to 1024 characters.
+const EVENT_ID = /^[A-Za-z0-9_-]{1,1024}$/;
 const EMAIL = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
 const ISO_TIMESTAMP =
   /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
