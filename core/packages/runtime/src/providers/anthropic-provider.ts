@@ -29,23 +29,25 @@ export class AnthropicProvider extends BaseProvider {
       throw new ProviderError(this.name, "Anthropic API key missing");
     }
 
+    const payload: Record<string, unknown> = {
+      model: request.model,
+      max_tokens: request.maxTokens ?? 1000,
+      ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
+      ...(request.systemPrompt !== undefined
+        ? { system: request.systemPrompt }
+        : {}),
+      messages: [
+        {
+          role: "user",
+          content: request.prompt,
+        },
+      ],
+    }
+
     const result =
       await this.client.post<AnthropicMessagesResponse>(
         "https://api.anthropic.com/v1/messages",
-        {
-          model: request.model,
-          max_tokens: request.maxTokens ?? 1000,
-          temperature: request.temperature ?? 0.7,
-          ...(request.systemPrompt !== undefined
-            ? { system: request.systemPrompt }
-            : {}),
-          messages: [
-            {
-              role: "user",
-              content: request.prompt,
-            },
-          ],
-        },
+        payload,
         {
           "x-api-key": apiKey,
           "anthropic-version": "2023-06-01",
