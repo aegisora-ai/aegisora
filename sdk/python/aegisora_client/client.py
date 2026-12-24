@@ -129,6 +129,7 @@ class AegisoraClient:
             @functools.wraps(fn)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
                 bound = signature.bind(*args, **kwargs)
+                bound.apply_defaults()
                 decision = self.intercept(tool, action, dict(bound.arguments))
                 if not decision.allowed:
                     raise ToolCallDenied(decision)
@@ -208,6 +209,7 @@ class AsyncAegisoraClient:
             @functools.wraps(fn)
             async def wrapper(*args: Any, **kwargs: Any) -> _ToolResult:
                 bound = signature.bind(*args, **kwargs)
+                bound.apply_defaults()
                 decision = await self.intercept(tool, action, dict(bound.arguments))
                 if not decision.allowed:
                     raise ToolCallDenied(decision)
