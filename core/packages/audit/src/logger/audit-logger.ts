@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import { MemoryAuditStore } from "../storage/memory-store";
 
 import type { AuditDecision, AuditEvent } from "../events/audit-event";
+import type { AuditStore } from "../storage/memory-store";
 
 const VALID_AUDIT_DECISIONS = new Set<AuditDecision>([
   "ALLOW",
@@ -33,7 +34,7 @@ function cloneMetadata(
 }
 
 export class AuditLogger {
-  constructor(private store = new MemoryAuditStore()) {}
+  constructor(private store: AuditStore = new MemoryAuditStore()) {}
 
   async record(input: AuditInput): Promise<AuditEvent> {
     if (!input || typeof input !== "object" || Array.isArray(input)) {

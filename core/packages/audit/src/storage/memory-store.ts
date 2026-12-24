@@ -12,7 +12,14 @@ function cloneAuditEvent(event: AuditEvent): AuditEvent {
   }
 }
 
-export class MemoryAuditStore {
+/** Where AuditLogger keeps its events. Implement it to use your own storage. */
+export interface AuditStore {
+  save(event: AuditEvent): Promise<void>;
+
+  list(): Promise<AuditEvent[]>;
+}
+
+export class MemoryAuditStore implements AuditStore {
   private events: AuditEvent[] = [];
 
   async save(event: AuditEvent): Promise<void> {
