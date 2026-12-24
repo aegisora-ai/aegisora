@@ -45,8 +45,11 @@ export class OpenAIProvider extends BaseProvider {
         {
           model: request.model,
           messages,
-          temperature: request.temperature ?? 0.7,
-          max_tokens: request.maxTokens ?? 1000,
+          // Reasoning models can reject a custom temperature and max_tokens.
+          ...(request.temperature !== undefined
+            ? { temperature: request.temperature }
+            : {}),
+          max_completion_tokens: request.maxTokens ?? 1000,
         },
         {
           Authorization: `Bearer ${apiKey}`,
