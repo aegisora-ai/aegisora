@@ -895,6 +895,14 @@ const binding =
       }
     }
 
+    // The agent may have been stopped after this call was authorized.
+    if (authorizationBinding.gate.isAgentStopped(authorizationBinding.agentId)) {
+      this.finalizeToolExecution(authorizationBinding, "prevented");
+      throw new Error(
+        `[ENFORCEMENT:BLOCK] Agent is stopped: ${authorizationBinding.agentId}`,
+      );
+    }
+
     let result: unknown;
     try {
       // The exact registered handler and the private authorized input are used.

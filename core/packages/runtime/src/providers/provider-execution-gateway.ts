@@ -623,6 +623,25 @@ export class ProviderExecutionGateway {
       }
     }
 
+    // The agent may have been stopped after this call was authorized.
+    if (this.enforcement.isAgentStopped(input.agentId)) {
+      this.enforcement.finalizeExecution(enforcement, {
+        enforcementStatus: "prevented",
+        executionOutcome: "not_attempted",
+        metadata: {
+          executionFinalization: {
+            phase: "agent-stopped",
+            outcome: "prevented",
+            finalizedAt: new Date().toISOString(),
+          },
+        },
+      });
+
+      throw new Error(
+        `[ENFORCEMENT:BLOCK] Agent is stopped: ${input.agentId}`,
+      );
+    }
+
     try {
 
       const response =

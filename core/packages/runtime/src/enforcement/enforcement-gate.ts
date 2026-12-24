@@ -830,6 +830,25 @@ private authorityExecutionWorkspaceResolver?: (
       );
     }
 
+    if (this.isAgentStopped(request.agentId)) {
+      return this.complete(
+        request,
+        metadata,
+        {
+          decision: "BLOCK",
+          reason:
+            `Agent is stopped: ${request.agentId}`,
+          riskScore: 100,
+          threats: [],
+          permission: "deny",
+          policy: "allow",
+          security: "allow",
+        },
+        "prevented",
+        "not_attempted",
+      );
+    }
+
     const permission =
       this.permissions.check({
         agentId: request.agentId,
@@ -2420,6 +2439,16 @@ private authorityExecutionWorkspaceResolver?: (
     } catch {
       return undefined;
     }
+  }
+
+  public isAgentStopped(agentId: string): boolean {
+    const registered = this.context.agentRegistry.getById(agentId);
+
+    // Agents registered without lifecycle state cannot be stopped.
+    return (
+      typeof registered?.agent.getState === "function" &&
+      registered.status === "stopped"
+    );
   }
 
   /**

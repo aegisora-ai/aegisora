@@ -258,6 +258,10 @@ export class AgentRuntime {
         goal.id,
       );
 
+      if (agent.getState().status === "stopped") {
+        throw new Error(`[ENFORCEMENT:BLOCK] Agent is stopped: ${agent.id}`);
+      }
+
       this.goals.updateStatus(goal.id, "completed");
 
       this.context.lifecycle.complete(agent.id);
@@ -276,7 +280,10 @@ export class AgentRuntime {
 
       this.goals.updateStatus(goal.id, "failed");
 
-      this.context.lifecycle.fail(agent.id, reason);
+      // A stopped agent is already in a terminal state.
+      if (agent.getState().status !== "stopped") {
+        this.context.lifecycle.fail(agent.id, reason);
+      }
 
       throw error;
     }
@@ -295,6 +302,22 @@ export class AgentRuntime {
       metadata: { requestId, protected: true, capability: "agent.run" },
     });
     if (enforcement.decision !== "ALLOW") throw new Error(`BLOCKED`);
+    // The agent may have been stopped after this call was authorized.
+    if (this.enforcement.isAgentStopped(agentId)) {
+      this.enforcement.finalizeExecution(enforcement, {
+        enforcementStatus: "prevented",
+        executionOutcome: "not_attempted",
+        metadata: {
+          executionFinalization: {
+            phase: "agent-stopped",
+            outcome: "prevented",
+            finalizedAt: new Date().toISOString(),
+          },
+        },
+      });
+      throw new Error(`[ENFORCEMENT:BLOCK] Agent is stopped: ${agentId}`);
+    }
+
     let output: unknown;
     try {
       output = await runner(input);
