@@ -177,3 +177,45 @@ def test_async_tool_only_runs_after_allow(status, body, error):
             assert calls == []
 
     asyncio.run(run())
+
+
+def test_protect_sends_default_arguments():
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content)["arguments"])
+        return httpx.Response(200, json=decision_body("ALLOW", True))
+
+    client = make_client(handler)
+
+    @client.protect("search")
+    def search(query, limit=1000, *, safe=True):
+        return query, limit, safe
+
+    assert search("a") == ("a", 1000, True)
+    assert search("b", 5, safe=False) == ("b", 5, False)
+    assert sent == [
+        {"query": "a", "limit": 1000, "safe": True},
+        {"query": "b", "limit": 5, "safe": False},
+    ]
+
+
+def test_async_protect_sends_default_arguments():
+    async def run():
+        sent = []
+
+        def handler(request):
+            sent.append(json.loads(request.content)["arguments"])
+            return httpx.Response(200, json=decision_body("ALLOW", True))
+
+        transport = httpx.MockTransport(handler)
+        async with AsyncAegisoraClient("tenant-demo", transport=transport) as client:
+
+            @client.protect("search")
+            async def search(query, limit=1000):
+                return query, limit
+
+            assert await search("a") == ("a", 1000)
+        assert sent == [{"query": "a", "limit": 1000}]
+
+    asyncio.run(run())
