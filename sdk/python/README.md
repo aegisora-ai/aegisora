@@ -16,6 +16,8 @@ If the service cannot be reached, answers with an error status, or returns a mal
 
     search("agents")          # runs only if the service answers ALLOW
 
+`protect` also works on methods. The receiver (`self` or `cls`) is not sent to the service.
+
 ## Async tools
 
 Use `AsyncAegisoraClient` in an async application. The decorated function stays
