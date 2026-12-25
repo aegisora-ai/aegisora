@@ -6,6 +6,10 @@ import {
 MemoryEntry
 } from "./memory-entry";
 
+import {
+safeStringify
+} from "./safe-stringify";
+
 export class AgentMemory {
 
 constructor(
@@ -30,7 +34,7 @@ agentId,
 content:
 typeof content==="string"
 ?content
-:JSON.stringify(content),
+:safeStringify(content),
 
 createdAt:
 new Date()
