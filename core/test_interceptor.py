@@ -222,12 +222,34 @@ def test_rate_limiter_bounds_tracked_keys() -> None:
 
     limiter = SlidingWindowRateLimiter(max_tracked_keys=2)
 
-    assert limiter.check("tenant-a", 10, 60_000, 100.0)
-    assert limiter.check("tenant-b", 10, 60_000, 100.0)
-    assert limiter.check("tenant-c", 10, 60_000, 100.0)
-
+    assert limiter.check("tenant-a", 1, 60_000, 100.0)
+    assert not limiter.check("tenant-a", 1, 60_000, 100.5)
+    assert limiter.check("tenant-b", 1, 60_000, 101.0)
+    # Full active table fails closed instead of evicting tenant-a.
+    assert not limiter.check("tenant-c", 1, 60_000, 102.0)
     assert len(limiter._hits) == 2
-    assert "tenant-a" not in limiter._hits
+    assert "tenant-a" in limiter._hits
+    assert not limiter.check("tenant-a", 1, 60_000, 103.0)
+
+    # Only tenant-a expired by 160.5; tenant-b stays active and blocks new slot theft.
+    assert limiter.check("tenant-c", 1, 60_000, 160.5)
+    assert list(limiter._hits.keys()) == ["tenant-b", "tenant-c"]
+    assert not limiter.check("tenant-b", 1, 60_000, 160.6)
+
+
+def test_unknown_tenants_do_not_consume_rate_limit_slots() -> None:
+
+    limiter = SlidingWindowRateLimiter(max_tracked_keys=1)
+    engine = InterceptorEngine(rate_limiter=limiter)
+
+    with _rate_limit_env("1"):
+        assert _search(engine, "tenant-demo").decision == ALLOW
+        for idx in range(5):
+            decision = _search(engine, f"tenant-unknown-{idx}")
+            assert decision.decision == BLOCK
+            assert "not registered" in decision.reason
+        assert list(limiter._hits.keys()) == ["tenant-demo"]
+        assert _search(engine, "tenant-demo").decision == BLOCK
 
 
 if __name__ == "__main__":
@@ -243,5 +265,6 @@ if __name__ == "__main__":
     test_invalid_rate_limit_env_falls_back_to_default()
     test_rate_limit_config_is_read_per_call()
     test_rate_limiter_bounds_tracked_keys()
+    test_unknown_tenants_do_not_consume_rate_limit_slots()
 
     print("INTERCEPTOR SMOKE TESTS: PASS")
