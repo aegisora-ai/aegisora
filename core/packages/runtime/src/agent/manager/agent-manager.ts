@@ -25,6 +25,12 @@ create(
 config: AgentConfig
 ){
 
+if (this.agents.has(config.id)) {
+throw new Error(
+`Agent identity already managed: ${config.id}`
+);
+}
+
 const agent =
 new Agent(config);
 
