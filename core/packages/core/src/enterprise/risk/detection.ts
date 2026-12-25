@@ -131,7 +131,7 @@ export class DeterministicDetectionEngine
       /\b(ssn|social.?security|credit.?card|iban|passport|national.?id)\b/.test(
         combined,
       ) ||
-      /\bapi[_ -]?key|secret|password|token\b/.test(
+      /(?:^|[^a-z0-9])(?:api[_ -]?key|secret|password|token)(?:$|[^a-z0-9])/.test(
         combined,
       )
     ) {
