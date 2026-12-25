@@ -440,7 +440,9 @@ export class AuthorityAwareExecutionControlEngine {
 
     if (
       input.containmentAction ===
-      "REQUIRE_APPROVAL"
+        "REQUIRE_APPROVAL" ||
+      input.containmentAction ===
+        "RESTRICT_AUTHORITY"
     ) {
       return this.resolveApproval(
         input,
