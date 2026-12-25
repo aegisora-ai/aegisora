@@ -201,3 +201,22 @@ console.log(result);
 | 4 | `messages.send` with `jane.doe@example.com` | `BLOCK` |
 | 5 | `database.query` `prod-orders` `update` | `ESCALATE` |
 | — | `shell.exec` `git status` | `ALLOW` (no rule matches) |
+
+## Enterprise policy documents (`@aegisora/core`)
+
+`PolicySimulator` and `ControlPolicyResolver` evaluate the `PolicyDocument` rules stored by a `PolicyRegistry`. A rule applies to a `ControlRequest` only when both hold:
+
+- Its `action` equals the request `action` or is `"*"`.
+- Every entry in `conditions` equals the same-named top-level field on the request (deep strict equality). An empty `conditions` object matches every request. A condition naming a field the request does not have never matches.
+
+When multiple rules apply, the highest `priority` number wins. Rules with equal priority keep the first rule in array order. If no rule applies, `defaultEffect` is used.
+
+```ts
+const rule = {
+  id: "block-production-report",
+  effect: "block",
+  action: "report.read",
+  conditions: { environment: "production" },
+  priority: 100,
+};
+```

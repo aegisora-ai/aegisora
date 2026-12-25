@@ -17,17 +17,18 @@ import type {
 
 import type {
   PolicyDefinition,
-  PolicyDocument,
   PolicyId,
   PolicyVersion,
   PolicyVersionId,
-  PolicyDecisionEffect,
-  PolicyRule,
 } from "./types";
 
 import type {
   PolicyRegistry,
 } from "./registry";
+
+import {
+  selectMatchingRule,
+} from "./matching";
 export type PolicyDecisionStatus =
   | "ALLOW"
   | "BLOCK"
@@ -115,46 +116,25 @@ function emptyTransitions():
   };
 }
 
-function policyEffectForRequest(
-  document: PolicyDocument,
-  request: ControlRequest,
-): PolicyDecisionEffect {
-
-  const matchedRule =
-    document.rules.find(
-      (rule: PolicyRule) =>
-        rule.action === request.action ||
-        rule.action === "*",
-    );
-
-  return (
-    matchedRule?.effect ??
-    document.defaultEffect
-  );
-}
-
 function policyResolution(
   policy: PolicyDefinition,
   version: PolicyVersion,
   request: ControlRequest,
 ): PolicyResolution {
 
-  const effect =
-    policyEffectForRequest(
-      version.document,
+  const matchedRule =
+    selectMatchingRule(
+      version.document.rules,
       request,
     );
 
   return {
     policy,
     version,
-    matched:
-      version.document.rules.some(
-        (rule: PolicyRule) =>
-          rule.action === request.action ||
-          rule.action === "*",
-      ),
-    effect,
+    matched: matchedRule !== undefined,
+    effect:
+      matchedRule?.effect ??
+      version.document.defaultEffect,
   };
 }
 
