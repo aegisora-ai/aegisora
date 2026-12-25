@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { checkAgentRateLimit } from "./rate-limiter";
+import {
+  checkAgentRateLimit,
+  configureAgentRateLimitStore,
+} from "./rate-limiter";
+import type { RateLimitStore } from "./rate-limiter";
 import { EnterpriseEvidenceRuntimeBridge } from "./enterprise-evidence-bridge";
 import { EnterpriseAuditRuntimeBridge } from "./enterprise-audit-bridge";
 import { EnterpriseEntitlementRuntimeBridge } from "./enterprise-entitlement-bridge";
@@ -133,6 +137,7 @@ private authorityExecutionWorkspaceResolver?: (
     approvals?: ApprovalEngine,
     enterpriseApprovalConfig?: EnterpriseApprovalRuntimeConfig,
     enterpriseEntitlementConfig?: EnterpriseEntitlementRuntimeConfig,
+    rateLimitStore?: RateLimitStore,
   ) {
     this.context =
       context ?? new RuntimeContext();
@@ -142,6 +147,10 @@ private authorityExecutionWorkspaceResolver?: (
 
     this.approvals =
       approvals ?? new ApprovalEngine();
+
+    if (rateLimitStore) {
+      this.configureRateLimitStore(rateLimitStore);
+    }
 
     if (enterpriseApprovalConfig) {
 
@@ -157,6 +166,12 @@ private authorityExecutionWorkspaceResolver?: (
     }
   }
 
+
+  configureRateLimitStore(
+    store: RateLimitStore,
+  ): void {
+    configureAgentRateLimitStore(this, store);
+  }
 
   configureEnterpriseApproval(
     config: EnterpriseApprovalRuntimeConfig,
