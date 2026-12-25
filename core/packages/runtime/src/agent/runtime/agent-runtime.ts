@@ -261,11 +261,22 @@ export class AgentRuntime {
     // Resuming the goal an earlier attempt escalated on (rather than
     // creating a new one) lets PlannerEngine/AgentExecutor recognize
     // steps already completed and skip them, instead of replaying
-    // their side effects. Only resumes when the caller's goal text
-    // still matches what escalated; otherwise this is treated as an
-    // unrelated fresh run and the stale pending approval is left
-    // unused.
-    const escalatedGoalId = this.escalatedGoals.get(agent.id);
+    // their side effects. This only ever decides which plan to
+    // continue, never whether a tool call is authorized: the gate
+    // still independently validates that any supplied approvalId
+    // actually matches the escalated request before allowing it.
+    //
+    // Resuming requires the caller to explicitly pass an approvalId:
+    // a bare run() with no approvalId is never treated as a resume,
+    // even if its goal text happens to match a stale escalation, so
+    // an unrelated call can't silently inherit someone else's pending
+    // approval flow. The goal text must also still match what
+    // escalated; otherwise this is an unrelated fresh run and the
+    // stale pending approval is left unused.
+    const escalatedGoalId =
+      request.approvalId !== undefined
+        ? this.escalatedGoals.get(agent.id)
+        : undefined;
     const escalatedGoal =
       escalatedGoalId !== undefined
         ? this.goals.get(escalatedGoalId)
