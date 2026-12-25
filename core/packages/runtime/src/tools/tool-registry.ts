@@ -1206,4 +1206,26 @@ const binding =
       }),
     );
   }
+
+  /**
+   * Tools a given agent may select: every unprotected tool, plus any
+   * protected tool whose contract belongs to this agent. A tool protected
+   * for another agent is excluded entirely rather than selected and then
+   * blocked at authorization time.
+   */
+  listAvailableTo(agentId: string) {
+    return Array.from(
+      this.#tools.values(),
+    ).filter((tool) => {
+      const policy =
+        this.#protectedPoliciesByTool.get(tool.name);
+
+      return !policy || policy.agentId === agentId;
+    }).map(
+      (tool) => ({
+        name: tool.name,
+        description: tool.description,
+      }),
+    );
+  }
 }
