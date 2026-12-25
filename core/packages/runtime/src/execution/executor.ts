@@ -118,7 +118,8 @@ private async executeStep(
   ): Promise<AgentStepResult> {
 
     const selection = this.selector.select(
-      step.description
+      step.description,
+      agent.id
     );
 
     console.log(
