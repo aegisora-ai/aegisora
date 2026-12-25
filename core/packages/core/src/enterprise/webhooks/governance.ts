@@ -182,7 +182,11 @@ export class EnterpriseWebhookGovernance {
 
     const existingId =
       this.idempotency.get(
-        `${input.workspaceId}:${input.webhookId}:${input.idempotencyKey}`,
+        JSON.stringify([
+          input.workspaceId,
+          input.webhookId,
+          input.idempotencyKey,
+        ]),
       );
 
     if (existingId) {
@@ -251,7 +255,11 @@ export class EnterpriseWebhookGovernance {
     );
 
     this.idempotency.set(
-      `${input.workspaceId}:${input.webhookId}:${input.idempotencyKey}`,
+      JSON.stringify([
+        input.workspaceId,
+        input.webhookId,
+        input.idempotencyKey,
+      ]),
       delivery.deliveryId,
     );
 

@@ -204,6 +204,92 @@ test(
 );
 
 test(
+  "15C - idempotency keys keep delimiter-containing IDs distinct",
+  () => {
+    const governance =
+      new EnterpriseWebhookGovernance();
+
+    governance.register(
+      endpoint({
+        webhookId: "b:c",
+        workspaceId: "a",
+      }),
+    );
+    governance.register(
+      endpoint({
+        webhookId: "b",
+        workspaceId: "a",
+      }),
+    );
+
+    const first =
+      governance.createDelivery(
+        delivery({
+          deliveryId: "delivery-delimiter-first",
+          webhookId: "b:c",
+          workspaceId: "a",
+          idempotencyKey: "d",
+        }),
+      );
+    const second =
+      governance.createDelivery(
+        delivery({
+          deliveryId: "delivery-delimiter-second",
+          webhookId: "b",
+          workspaceId: "a",
+          idempotencyKey: "c:d",
+        }),
+      );
+
+    assert.equal(first.deliveryId, "delivery-delimiter-first");
+    assert.equal(second.deliveryId, "delivery-delimiter-second");
+  },
+);
+
+test(
+  "15C - idempotency keys keep delimiter-containing workspaces distinct",
+  () => {
+    const governance =
+      new EnterpriseWebhookGovernance();
+
+    governance.register(
+      endpoint({
+        webhookId: "b:c",
+        workspaceId: "a",
+      }),
+    );
+    governance.register(
+      endpoint({
+        webhookId: "c",
+        workspaceId: "a:b",
+      }),
+    );
+
+    const first =
+      governance.createDelivery(
+        delivery({
+          deliveryId: "delivery-workspace-first",
+          webhookId: "b:c",
+          workspaceId: "a",
+          idempotencyKey: "k",
+        }),
+      );
+    const second =
+      governance.createDelivery(
+        delivery({
+          deliveryId: "delivery-workspace-second",
+          webhookId: "c",
+          workspaceId: "a:b",
+          idempotencyKey: "k",
+        }),
+      );
+
+    assert.equal(first.deliveryId, "delivery-workspace-first");
+    assert.equal(second.deliveryId, "delivery-workspace-second");
+  },
+);
+
+test(
   "15C - delivery lifecycle succeeds",
   () => {
     const governance =
