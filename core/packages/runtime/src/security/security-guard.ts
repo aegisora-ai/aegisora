@@ -1,3 +1,4 @@
+import { types } from "node:util";
 import {
   RuntimeEvent,
 } from "../events";
@@ -32,44 +33,99 @@ function extractSearchableText(
   }
   seen.add(value);
 
-  if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? "Invalid Date" : value.toISOString();
-  }
+  try {
+    if (value instanceof Date) {
+      return Number.isNaN(value.getTime()) ? "Invalid Date" : value.toISOString();
+    }
 
-  if (value instanceof RegExp) {
-    return value.source;
-  }
+    if (value instanceof RegExp) {
+      return value.source;
+    }
 
-  if (Array.isArray(value)) {
-    return value
-      .map((item) => extractSearchableText(item, seen))
-      .filter(Boolean)
-      .join(" ");
-  }
+    if (value instanceof URL) {
+      try {
+        return value.href;
+      } catch {
+        // Fall through for spoofed URL.prototype objects without internal slot.
+      }
+    }
 
-  if (value instanceof Set) {
-    return [...value]
-      .map((item) => extractSearchableText(item, seen))
-      .filter(Boolean)
-      .join(" ");
-  }
+    if (value instanceof String || types.isStringObject(value)) {
+      try {
+        return String.prototype.valueOf.call(value);
+      } catch {
+        // Fall through for spoofed String.prototype objects without internal slot.
+      }
+    }
 
-  if (value instanceof Map) {
-    return [...value.entries()]
+    if (value instanceof ArrayBuffer || types.isAnyArrayBuffer(value)) {
+      try {
+        return new TextDecoder().decode(new Uint8Array(value));
+      } catch {
+        return "";
+      }
+    }
+
+    if (ArrayBuffer.isView(value)) {
+      try {
+        return new TextDecoder().decode(
+          new Uint8Array(value.buffer, value.byteOffset, value.byteLength),
+        );
+      } catch {
+        return "";
+      }
+    }
+
+    if (value instanceof Error || types.isNativeError(value)) {
+      const err = value as Error & { cause?: unknown };
+      const parts = [
+        `${err.name ?? ""} ${err.message ?? ""}`.trim(),
+      ];
+      if ("cause" in err && err.cause !== undefined) {
+        parts.push(extractSearchableText(err.cause, seen));
+      }
+      for (const [k, v] of Object.entries(err)) {
+        if (k === "name" || k === "message" || k === "cause") {
+          continue;
+        }
+        parts.push(`${k} ${extractSearchableText(v, seen)}`.trim());
+      }
+      return parts.filter(Boolean).join(" ");
+    }
+
+    if (Array.isArray(value)) {
+      return value
+        .map((item) => extractSearchableText(item, seen))
+        .filter(Boolean)
+        .join(" ");
+    }
+
+    if (value instanceof Set) {
+      return [...value]
+        .map((item) => extractSearchableText(item, seen))
+        .filter(Boolean)
+        .join(" ");
+    }
+
+    if (value instanceof Map) {
+      return [...value.entries()]
+        .map(
+          ([k, v]) =>
+            `${extractSearchableText(k, seen)} ${extractSearchableText(v, seen)}`.trim(),
+        )
+        .filter(Boolean)
+        .join(" ");
+    }
+
+    return Object.entries(value as Record<string, unknown>)
       .map(
-        ([k, v]) =>
-          `${extractSearchableText(k, seen)} ${extractSearchableText(v, seen)}`.trim(),
+        ([k, v]) => `${k} ${extractSearchableText(v, seen)}`.trim(),
       )
       .filter(Boolean)
       .join(" ");
+  } finally {
+    seen.delete(value);
   }
-
-  return Object.entries(value as Record<string, unknown>)
-    .map(
-      ([k, v]) => `${k} ${extractSearchableText(v, seen)}`.trim(),
-    )
-    .filter(Boolean)
-    .join(" ");
 }
 
 export class SecurityGuard {
