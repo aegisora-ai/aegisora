@@ -89,6 +89,13 @@ constructor(
 
     for (const step of plan.steps) {
 
+      // Resuming an escalated plan (see PlannerEngine.createFromGoal):
+      // a step already completed in an earlier attempt must not run
+      // again, since its side effects already happened.
+      if (step.completed) {
+        continue;
+      }
+
       const stepResult = await this.executeStep(
         agent,
         step,

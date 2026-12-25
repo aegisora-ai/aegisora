@@ -30,6 +30,10 @@ import {
   DelegationAuthority,
 } from "../authorization/delegation-authority";
 
+import {
+  markEscalation,
+} from "../enforcement/escalation-signal";
+
 const TOOL_AUTHORIZATION_MARKER =
   Symbol("aegisora.tool.authorization");
 
@@ -708,9 +712,12 @@ export class ToolRegistry {
       );
     }
     if (trustedBinding.result.decision !== "ALLOW") {
-      throw new Error(
+      const error = new Error(
         `[ENFORCEMENT:${trustedBinding.result.decision}] ${trustedBinding.result.reason}`,
       );
+      throw trustedBinding.result.decision === "ESCALATE"
+        ? markEscalation(error)
+        : error;
     }
 
     return this.createAuthorizationReceipt(

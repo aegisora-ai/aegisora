@@ -52,6 +52,10 @@ import type {
   EnterpriseApprovalRuntimeConfig,
 } from "../../enforcement/types";
 
+import {
+  isEnforcementEscalation,
+} from "../../enforcement/escalation-signal";
+
 export interface AgentExecutionRequest {
   agentId: string;
   goal: string;
@@ -127,6 +131,9 @@ export class AgentRuntime {
   private events = this.context.eventBus;
 
   private goals = new GoalManager();
+
+  /** agentId -> the goal an ESCALATE is currently pending resolution for. */
+  private escalatedGoals = new Map<string, string>();
 
   private planner = new PlannerEngine(this.goals);
 
@@ -251,7 +258,23 @@ export class AgentRuntime {
 
     this.context.lifecycle.start(agent.id);
 
-    const goal = this.goals.create(agent.id, request.goal);
+    // Resuming the goal an earlier attempt escalated on (rather than
+    // creating a new one) lets PlannerEngine/AgentExecutor recognize
+    // steps already completed and skip them, instead of replaying
+    // their side effects. Only resumes when the caller's goal text
+    // still matches what escalated; otherwise this is treated as an
+    // unrelated fresh run and the stale pending approval is left
+    // unused.
+    const escalatedGoalId = this.escalatedGoals.get(agent.id);
+    const escalatedGoal =
+      escalatedGoalId !== undefined
+        ? this.goals.get(escalatedGoalId)
+        : undefined;
+
+    const goal =
+      escalatedGoal !== undefined && escalatedGoal.objective === request.goal
+        ? escalatedGoal
+        : this.goals.create(agent.id, request.goal);
 
     try {
       this.goals.updateStatus(goal.id, "planning");
@@ -271,6 +294,8 @@ export class AgentRuntime {
 
       this.goals.updateStatus(goal.id, "completed");
 
+      this.escalatedGoals.delete(agent.id);
+
       this.context.lifecycle.complete(agent.id);
 
       return {
@@ -288,17 +313,22 @@ export class AgentRuntime {
       this.goals.updateStatus(goal.id, "failed");
 
       if (
-        reason.startsWith("[ENFORCEMENT:ESCALATE]") &&
+        isEnforcementEscalation(error) &&
         agent.getState().status === "running"
       ) {
         // An ESCALATE is an expected governance pause, not a crash:
         // return to idle so the same goal can be retried (with the
         // approvalId once a reviewer resolves the pending approval)
         // instead of leaving the agent permanently failed.
+        this.escalatedGoals.set(agent.id, goal.id);
         this.context.lifecycle.escalate(agent.id, reason);
-      } else if (agent.getState().status !== "stopped") {
+      } else {
+        this.escalatedGoals.delete(agent.id);
+
         // A stopped agent is already in a terminal state.
-        this.context.lifecycle.fail(agent.id, reason);
+        if (agent.getState().status !== "stopped") {
+          this.context.lifecycle.fail(agent.id, reason);
+        }
       }
 
       throw error;

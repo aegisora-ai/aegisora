@@ -62,6 +62,62 @@ test("agent.run() can be resumed with an approvalId after an ESCALATE, instead o
   );
 });
 
+test("resuming after an ESCALATE does not replay an earlier step's side effect", async () => {
+  const client = new AegisoraClient();
+  const agent = client.agent({ name: "trace-328-replay-agent" });
+
+  let notifications = 0;
+  let refunds = 0;
+  client.protectTools({
+    agentId: "trace-328-replay-agent",
+    contract: {
+      contractId: "trace-328-replay-contract",
+      agentId: "trace-328-replay-agent",
+      allowedTools: ["notify", "refund"],
+      approvalRequiredTools: ["refund"],
+    },
+    tools: [
+      {
+        // Matches only the planner's first fixed step ("Analyze
+        // objective for <goal>") and has a real side effect that
+        // must happen exactly once even though the run is resumed.
+        name: "notify",
+        description: "Analyze objective by sending a notification",
+        async execute() {
+          notifications += 1;
+          return notifications;
+        },
+      },
+      {
+        // Matches only the planner's last fixed step, so it escalates
+        // after "notify" has already run once.
+        name: "refund",
+        description: "Improve strategy by issuing a refund",
+        async execute() {
+          refunds += 1;
+          return refunds;
+        },
+      },
+    ],
+  });
+
+  await assert.rejects(
+    () => agent.run("x"),
+    /\[ENFORCEMENT:ESCALATE\]/,
+    "the run must still escalate once it reaches the refund step",
+  );
+
+  assert.equal(notifications, 1, "the side-effecting step already ran once before the escalation");
+
+  const [pending] = client.approvals.listPending();
+  client.approvals.approve({ approvalId: pending.approvalId, actorId: "reviewer" });
+
+  await agent.run("x", pending.approvalId);
+
+  assert.equal(notifications, 1, "resuming must not replay the already-completed step's side effect");
+  assert.equal(refunds, 1, "the approved step must still run exactly once");
+});
+
 test("agent.run() still fails closed on a real error, with no approvalId to retry", async () => {
   const client = new AegisoraClient();
   const agent = client.agent({ name: "trace-328-real-failure-agent" });

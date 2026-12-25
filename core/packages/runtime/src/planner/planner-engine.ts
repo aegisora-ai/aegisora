@@ -25,6 +25,19 @@ goalId:string
 const goal=
 this.goals.get(goalId);
 
+// Resuming the same goal (e.g. after an enforcement escalation) must
+// continue the steps already completed, not replay their side
+// effects under a fresh plan.id with every step reset to
+// incomplete.
+const inProgress=
+this.findIncompletePlan(goalId);
+
+if(inProgress){
+
+return inProgress;
+
+}
+
 const tasks=
 this.goals.tasks(goalId);
 
@@ -65,6 +78,31 @@ plan
 );
 
 return plan;
+
+}
+
+private findIncompletePlan(
+goalId:string
+):AgentPlan|undefined{
+
+for(
+const plan of this.plans.values()
+){
+
+if(
+plan.goalId===goalId &&
+plan.steps.some(
+step=>!step.completed
+)
+){
+
+return plan;
+
+}
+
+}
+
+return undefined;
 
 }
 
