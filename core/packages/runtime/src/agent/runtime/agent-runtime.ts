@@ -55,6 +55,12 @@ import type {
 export interface AgentExecutionRequest {
   agentId: string;
   goal: string;
+  /**
+   * Resumes a specific pending approval. Only the tool call it was
+   * granted for consumes it (see ToolRegistry.prepareAuthorization);
+   * every other authorization in the run ignores it.
+   */
+  approvalId?: string;
 }
 
 export interface AgentExecutionResponse {
@@ -256,6 +262,7 @@ export class AgentRuntime {
         agent,
         goal.objective,
         goal.id,
+        request.approvalId,
       );
 
       if (agent.getState().status === "stopped") {
@@ -280,8 +287,17 @@ export class AgentRuntime {
 
       this.goals.updateStatus(goal.id, "failed");
 
-      // A stopped agent is already in a terminal state.
-      if (agent.getState().status !== "stopped") {
+      if (
+        reason.startsWith("[ENFORCEMENT:ESCALATE]") &&
+        agent.getState().status === "running"
+      ) {
+        // An ESCALATE is an expected governance pause, not a crash:
+        // return to idle so the same goal can be retried (with the
+        // approvalId once a reviewer resolves the pending approval)
+        // instead of leaving the agent permanently failed.
+        this.context.lifecycle.escalate(agent.id, reason);
+      } else if (agent.getState().status !== "stopped") {
+        // A stopped agent is already in a terminal state.
         this.context.lifecycle.fail(agent.id, reason);
       }
 
@@ -586,16 +602,18 @@ getEvidence() {
     return this.create(id, config);
   }
 
-  runAgent(id: string, goal: string = "") {
+  runAgent(id: string, goal: string = "", approvalId?: string) {
     return this.execute({
       agentId: id,
 
       goal,
+
+      approvalId,
     });
   }
 
-  startAgent(id: string, goal: string = "") {
-    return this.runAgent(id, goal);
+  startAgent(id: string, goal: string = "", approvalId?: string) {
+    return this.runAgent(id, goal, approvalId);
   }
 
   completeAgent(id: string) {

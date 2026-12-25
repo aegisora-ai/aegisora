@@ -17,7 +17,12 @@ export class SDKAgent {
     this.runtime.createAgent(this.name);
   }
 
-  async run(goal: string) {
-    return this.runtime.runAgent(this.name, goal);
+  /**
+   * approvalId resumes a specific pending approval (see
+   * client.approvals). Only the tool call it was granted for consumes
+   * it; it is ignored for every other tool call in this run.
+   */
+  async run(goal: string, approvalId?: string) {
+    return this.runtime.runAgent(this.name, goal, approvalId);
   }
 }

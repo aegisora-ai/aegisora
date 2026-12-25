@@ -444,6 +444,21 @@ export class ToolRegistry {
     return this.#tools.has(name);
   }
 
+  /**
+   * Whether this tool's contract requires human review before
+   * execution. Lets a caller decide, before authorizing, whether an
+   * approvalId it is holding actually applies to this tool.
+   */
+  isApprovalRequired(
+    name: string,
+  ): boolean {
+    return (
+      this.#protectedPoliciesByTool
+        .get(name)
+        ?.approvalRequiredTools.has(name) ?? false
+    );
+  }
+
   private prepareAuthorization(
     agentId: string,
     name: string,

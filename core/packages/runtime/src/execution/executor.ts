@@ -51,6 +51,7 @@ interface AgentStepResult {
   decisionId?: string;
   executionId?: string;
   evidenceId?: string;
+  approvalConsumed: boolean;
 }
 
 export class AgentExecutor {
@@ -67,7 +68,8 @@ constructor(
 
   async execute(
     agent: Agent,
-    plan: AgentPlan
+    plan: AgentPlan,
+    approvalId?: string,
   ): Promise<ExecutionResult> {
 
     let completed = 0;
@@ -78,13 +80,25 @@ constructor(
     let lastExecutionId: string | undefined;
     let lastEvidenceId: string | undefined;
 
+    // An approvalId resumes exactly one authorization. Several steps
+    // in the same plan can select the same tool, so it is offered to
+    // the first step whose tool actually requires approval and
+    // withdrawn after that, rather than replayed against every
+    // matching step.
+    let remainingApprovalId = approvalId;
+
     for (const step of plan.steps) {
 
       const stepResult = await this.executeStep(
         agent,
         step,
         plan.id,
+        remainingApprovalId,
       );
+
+      if (stepResult.approvalConsumed) {
+        remainingApprovalId = undefined;
+      }
 
       lastOutput = stepResult;
 
@@ -115,6 +129,7 @@ private async executeStep(
     agent: Agent,
     step: PlanStep,
     planId: string,
+    approvalId?: string,
   ): Promise<AgentStepResult> {
 
     const selection = this.selector.select(
@@ -139,6 +154,15 @@ private async executeStep(
      * Tool authorization is intentionally performed only after
      * the actual tool input has been constructed.
      */
+
+    // Offered only to the first step whose tool actually requires
+    // review: several steps can select the same tool, and an
+    // approvalId is only valid for a single authorization.
+    const useApprovalId =
+      approvalId !== undefined &&
+      this.tools.isApprovalRequired(selection.tool.name)
+        ? approvalId
+        : undefined;
 
     const providerName: ProviderName = "openai";
 
@@ -195,6 +219,7 @@ private async executeStep(
           planId,
           stepId: step.id,
           confidence: selection.confidence,
+          ...(useApprovalId !== undefined ? { approvalId: useApprovalId } : {}),
         },
       );
 
@@ -310,6 +335,9 @@ private async executeStep(
 
       evidenceId:
         enforcement.evidenceId,
+
+      approvalConsumed:
+        useApprovalId !== undefined,
     };
   }
 }

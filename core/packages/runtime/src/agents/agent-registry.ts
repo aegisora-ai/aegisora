@@ -96,6 +96,30 @@ export class AgentRegistry {
       new Date();
   }
 
+  /**
+   * Return an agent to idle after an enforcement escalation. Distinct
+   * from updateStatus("idle"), which is a no-op: this actually drives
+   * the running -> idle transition so the agent can be retried.
+   */
+  escalate(
+    id: string
+  ) {
+
+    const entry =
+      this.agents.find(
+        agent => agent.id === id
+      );
+
+    if (!entry) {
+      return;
+    }
+
+    entry.agent.escalate();
+
+    (entry as { updatedAt: Date }).updatedAt =
+      new Date();
+  }
+
   getAll() {
     return [
       ...this.agents

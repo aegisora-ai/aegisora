@@ -84,7 +84,8 @@ idle: [
 running: [
 "completed",
 "failed",
-"stopped"
+"stopped",
+"idle"
 ],
 
 completed: [],
@@ -158,6 +159,23 @@ stop(){
 
 this.transition(
 "stopped"
+);
+
+}
+
+
+
+/**
+ * Return to idle after an enforcement escalation (ESCALATE), so the
+ * same goal can be retried once a reviewer resolves the pending
+ * approval. Unlike fail(), this is not a terminal state: an
+ * escalation is an expected governance pause, not a crash.
+ */
+
+escalate(){
+
+this.transition(
+"idle"
 );
 
 }

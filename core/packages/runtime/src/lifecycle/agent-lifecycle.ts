@@ -206,4 +206,36 @@ payload: {}
 
 
 
+
+escalate(
+id: string,
+reason: string
+){
+
+this.requireAgent(id);
+
+this.context.agentRegistry.escalate(
+id
+);
+
+this.context.eventBus.emit({
+
+id: crypto.randomUUID(),
+
+type: "agent.escalated",
+
+agentId: id,
+
+timestamp: new Date(),
+
+payload:{
+reason
+}
+
+});
+
+}
+
+
+
 }
