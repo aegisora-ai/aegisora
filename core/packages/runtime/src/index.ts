@@ -290,3 +290,9 @@ export type {
   HmacApproverVerifier,
   HmacApproverVerifierOptions,
 } from "./approval/approver-auth";
+export { createOidcApproverVerifier } from "./approval/oidc-approver-auth";
+export type {
+  OidcApproverVerifierOptions,
+  OidcJwk,
+  OidcSigningAlgorithm,
+} from "./approval/oidc-approver-auth";
