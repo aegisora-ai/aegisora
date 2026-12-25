@@ -1,4 +1,4 @@
-import { AgentRuntime } from "@aegisora/runtime";
+import { AgentRuntime, type AgentRuntimeOptions } from "@aegisora/runtime";
 
 import { SDKAgent } from "../agent/sdk-agent";
 import { protectTools as importProtectTools } from "../integration/protect-tools";
@@ -10,8 +10,8 @@ export interface AgentConfig {
 export class AegisoraClient {
   private runtime: AgentRuntime;
 
-  constructor() {
-    this.runtime = new AgentRuntime();
+  constructor(options: Pick<AgentRuntimeOptions, "agentBudgets"> = {}) {
+    this.runtime = new AgentRuntime({ agentBudgets: options.agentBudgets });
   }
 
   agent(config: AgentConfig) {
