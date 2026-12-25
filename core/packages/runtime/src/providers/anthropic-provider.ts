@@ -52,10 +52,11 @@ export class AnthropicProvider extends BaseProvider {
         },
       );
 
-    return this.buildResponse(
-      this.name,
-      request.model,
-      result.content?.[0]?.text ?? "",
-    );
+    const output = (result.content ?? [])
+      .filter((block) => block?.type === "text" && typeof block.text === "string")
+      .map((block) => block.text)
+      .join("");
+
+    return this.buildResponse(this.name, request.model, output);
   }
 }
