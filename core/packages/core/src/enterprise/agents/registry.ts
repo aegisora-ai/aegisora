@@ -131,6 +131,25 @@ export class InMemoryAgentRegistry implements AgentRegistry {
       );
     }
 
+    const observedAtMs = Date.parse(heartbeat.observedAt);
+
+    if (!Number.isFinite(observedAtMs)) {
+      throw new Error(
+        "observedAt must be a valid ISO timestamp.",
+      );
+    }
+
+    if (current.lastSeenAt) {
+      const lastSeenAtMs = Date.parse(current.lastSeenAt);
+
+      if (
+        Number.isFinite(lastSeenAtMs) &&
+        observedAtMs < lastSeenAtMs
+      ) {
+        return current;
+      }
+    }
+
     const updated: RegisteredAgent = {
       ...current,
       lastSeenAt: heartbeat.observedAt,
