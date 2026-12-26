@@ -326,8 +326,6 @@ export class AgentRuntime {
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
 
-      this.goals.updateStatus(goal.id, "failed");
-
       if (
         isEnforcementEscalation(error) &&
         agent.getState().status === "running"
@@ -336,9 +334,12 @@ export class AgentRuntime {
         // return to idle so the same goal can be retried (with the
         // approvalId once a reviewer resolves the pending approval)
         // instead of leaving the agent permanently failed.
+        this.goals.updateStatus(goal.id, "escalated");
         this.escalatedGoals.set(agent.id, goal.id);
         this.context.lifecycle.escalate(agent.id, reason);
       } else {
+        this.goals.updateStatus(goal.id, "failed");
+
         if (this.escalatedGoals.get(agent.id) === goal.id) {
           this.escalatedGoals.delete(agent.id);
         }

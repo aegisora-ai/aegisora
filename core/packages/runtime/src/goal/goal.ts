@@ -3,7 +3,8 @@ export type GoalStatus =
 "planning" |
 "executing" |
 "completed" |
-"failed";
+"failed" |
+"escalated";
 
 
 export interface AgentGoal {
