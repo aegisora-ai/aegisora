@@ -646,6 +646,12 @@ private authorityExecutionWorkspaceResolver?: (
               permission: "deny",
               policy: "allow",
               security: "allow",
+              // An unmapped/unknown runtime approval id is the same
+              // class of mistake as "Approval not found" below - safe
+              // to retry. A genuine cross-workspace access denial
+              // throws EnterpriseApprovalAccessDeniedError instead,
+              // caught above, and stays unrecoverable.
+              recoverableApprovalFailure: true,
             },
             "prevented",
             "not_attempted",
