@@ -41,7 +41,9 @@ const runtime = new AgentRuntime({
 
 `FileApprovalStore` is an append-only JSON Lines store. The file is replayed on startup and the last record for an approval id wins, so updates do not rewrite earlier evidence. Invalid JSON or invalid records fail closed instead of being skipped.
 
-The store is intended for a single runtime process. It does not provide cross-process locking or fsync.
+The one exception is an incomplete last line without a trailing newline, which is what a crash during a write leaves behind. It is ignored on startup and removed by the next write, so that approval keeps its previous status. Each write is flushed with fsync before it returns, and a tool runs only after its approval is stored as consumed, so an incomplete "consumed" record means the tool did not run.
+
+The store is intended for a single runtime process. It does not provide cross-process locking.
 
 Only approval records are persisted. Previews stay memory-only by design, so after a restart `listPending()` returns the pending approvals without request previews. The host should keep its own request record if it needs to show the same preview again.
 
