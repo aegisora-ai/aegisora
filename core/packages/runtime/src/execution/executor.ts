@@ -155,6 +155,21 @@ private async executeStep(
       selection.confidence
     );
 
+    // Resuming must re-authorize the same tool the earlier attempt
+    // escalated on. Tool selection is re-run from step.description and
+    // is ordinarily stable, but if registrations changed between the
+    // escalation and the resume it could now pick a different tool -
+    // which would otherwise send the cached pendingAuthorization input
+    // (built for the original tool) into this one.
+    if (
+      step.pendingAuthorization &&
+      step.pendingAuthorization.tool !== selection.tool.name
+    ) {
+      throw new Error(
+        `[ENFORCEMENT:BLOCK] Resumed step selected tool "${selection.tool.name}" but the pending authorization was for "${step.pendingAuthorization.tool}".`,
+      );
+    }
+
     /*
      * ----------------------------------------------------------
      * PROVIDER GOVERNANCE AND EXECUTION
@@ -264,6 +279,7 @@ private async executeStep(
           model,
           reasoning,
           toolInput,
+          tool: selection.tool.name,
         });
       }
       throw error;

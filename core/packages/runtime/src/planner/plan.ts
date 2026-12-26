@@ -23,6 +23,10 @@ reasoning:string;
 
 toolInput:unknown;
 
+// The tool this payload was authorized for, so a resume can refuse
+// to send it to a different tool if selection picks one.
+tool:string;
+
 };
 
 }
