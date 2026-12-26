@@ -112,6 +112,17 @@ function deepFreezeSnapshot<T>(
   return Object.freeze(value) as T;
 }
 
+const DATE_TIME_WITHOUT_OFFSET =
+  /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/i;
+
+// Date.parse() reads a date-time without an offset in the server's timezone.
+// Read it as UTC so a contract expires at the same moment everywhere.
+function parseContractExpiration(value: string): number {
+  return Date.parse(
+    DATE_TIME_WITHOUT_OFFSET.test(value) ? `${value}Z` : value,
+  );
+}
+
 export class ToolRegistry {
 
   constructor(
@@ -296,7 +307,7 @@ export class ToolRegistry {
         );
       }
 
-      expiresAtMs = Date.parse(policy.expiresAt);
+      expiresAtMs = parseContractExpiration(policy.expiresAt);
 
       if (!Number.isFinite(expiresAtMs)) {
         throw new Error(
