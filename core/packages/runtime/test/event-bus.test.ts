@@ -55,3 +55,34 @@ test("an event is stored when there are no listeners", () => {
 
   assert.deepEqual(store.getAll(), [sent]);
 });
+
+test("a throwing listener does not block later listeners or emit", () => {
+  const store = new EventStore();
+  const bus = new EventBus(store);
+  const sent = event("isolated");
+  const calls: string[] = [];
+  const errors: unknown[][] = [];
+  const originalError = console.error;
+  console.error = (...args: unknown[]) => {
+    errors.push(args);
+  };
+
+  bus.subscribe(() => {
+    calls.push("throwing");
+    throw new Error("metrics exporter down");
+  });
+  bus.subscribe((received) => {
+    assert.strictEqual(received, sent);
+    calls.push("later");
+  });
+
+  try {
+    assert.doesNotThrow(() => bus.emit(sent));
+  } finally {
+    console.error = originalError;
+  }
+
+  assert.deepEqual(store.getAll(), [sent]);
+  assert.deepEqual(calls, ["throwing", "later"]);
+  assert.equal(errors.length, 1);
+});
