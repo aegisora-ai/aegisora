@@ -11,7 +11,8 @@ export type RuntimeEventType =
   | "step.completed"
   | "agent.completed"
   | "agent.failed"
-| "agent.stopped";
+  | "agent.stopped"
+| "agent.escalated";
 
 
 export interface RuntimeEvent {

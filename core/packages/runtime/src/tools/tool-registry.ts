@@ -30,6 +30,11 @@ import {
   DelegationAuthority,
 } from "../authorization/delegation-authority";
 
+import {
+  markEscalation,
+  markRecoverableApprovalFailure,
+} from "../enforcement/escalation-signal";
+
 const TOOL_AUTHORIZATION_MARKER =
   Symbol("aegisora.tool.authorization");
 
@@ -444,6 +449,21 @@ export class ToolRegistry {
     return this.#tools.has(name);
   }
 
+  /**
+   * Whether this tool's contract requires human review before
+   * execution. Lets a caller decide, before authorizing, whether an
+   * approvalId it is holding actually applies to this tool.
+   */
+  isApprovalRequired(
+    name: string,
+  ): boolean {
+    return (
+      this.#protectedPoliciesByTool
+        .get(name)
+        ?.approvalRequiredTools.has(name) ?? false
+    );
+  }
+
   private prepareAuthorization(
     agentId: string,
     name: string,
@@ -693,9 +713,16 @@ export class ToolRegistry {
       );
     }
     if (trustedBinding.result.decision !== "ALLOW") {
-      throw new Error(
+      const error = new Error(
         `[ENFORCEMENT:${trustedBinding.result.decision}] ${trustedBinding.result.reason}`,
       );
+      if (trustedBinding.result.decision === "ESCALATE") {
+        throw markEscalation(error);
+      }
+      if (trustedBinding.result.recoverableApprovalFailure) {
+        throw markRecoverableApprovalFailure(error);
+      }
+      throw error;
     }
 
     return this.createAuthorizationReceipt(

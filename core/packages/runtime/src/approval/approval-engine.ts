@@ -13,6 +13,23 @@ import type {
   ApprovalStore,
 } from "./approval";
 
+/**
+ * Thrown by validate()/requireRecord() when consuming an approvalId
+ * fails. `recoverable` tells a caller whether the goal that was trying
+ * to resume is still safe to leave pending: true for a problem with the
+ * *supplied identity* (unknown, not yet decided, or bound to a
+ * different request) where nothing about the original escalation
+ * changed, false for a problem with the *approval itself* (explicitly
+ * rejected, expired, or already consumed) - a final disposition that a
+ * retry cannot fix.
+ */
+export class ApprovalValidationError extends Error {
+  constructor(message: string, readonly recoverable: boolean) {
+    super(message);
+    this.name = "ApprovalValidationError";
+  }
+}
+
 export class MemoryApprovalStore
   implements ApprovalStore {
 
@@ -375,8 +392,12 @@ export class ApprovalEngine {
       record.status !==
       "approved"
     ) {
-      throw new Error(
+      // A still-pending approval just hasn't been decided yet - safe
+      // to leave the goal waiting. Rejected, expired, or already
+      // consumed are each a final disposition: no retry fixes them.
+      throw new ApprovalValidationError(
         `Approval cannot be consumed from status: ${record.status}`,
+        record.status === "pending",
       );
     }
 
@@ -384,8 +405,9 @@ export class ApprovalEngine {
       record.agentId !==
       input.agentId
     ) {
-      throw new Error(
+      throw new ApprovalValidationError(
         "Approval agent binding mismatch",
+        true,
       );
     }
 
@@ -393,8 +415,9 @@ export class ApprovalEngine {
       record.action !==
       input.action
     ) {
-      throw new Error(
+      throw new ApprovalValidationError(
         "Approval action binding mismatch",
+        true,
       );
     }
 
@@ -402,8 +425,9 @@ export class ApprovalEngine {
       record.traceId !==
       input.traceId
     ) {
-      throw new Error(
+      throw new ApprovalValidationError(
         "Approval trace binding mismatch",
+        true,
       );
     }
 
@@ -411,8 +435,9 @@ export class ApprovalEngine {
       record.decisionId !==
       input.decisionId
     ) {
-      throw new Error(
+      throw new ApprovalValidationError(
         "Approval decision binding mismatch",
+        true,
       );
     }
 
@@ -420,8 +445,9 @@ export class ApprovalEngine {
       record.executionId !==
       input.executionId
     ) {
-      throw new Error(
+      throw new ApprovalValidationError(
         "Approval execution binding mismatch",
+        true,
       );
     }
 
@@ -450,8 +476,9 @@ export class ApprovalEngine {
       actualHash !==
       record.requestHash
     ) {
-      throw new Error(
+      throw new ApprovalValidationError(
         "Approval request binding mismatch",
+        true,
       );
     }
 
@@ -489,8 +516,9 @@ export class ApprovalEngine {
       );
 
     if (!record) {
-      throw new Error(
+      throw new ApprovalValidationError(
         `Approval not found: ${approvalId}`,
+        true,
       );
     }
 

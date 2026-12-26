@@ -52,9 +52,20 @@ import type {
   EnterpriseApprovalRuntimeConfig,
 } from "../../enforcement/types";
 
+import {
+  isEnforcementEscalation,
+  isRecoverableApprovalFailure,
+} from "../../enforcement/escalation-signal";
+
 export interface AgentExecutionRequest {
   agentId: string;
   goal: string;
+  /**
+   * Resumes a specific pending approval. Only the tool call it was
+   * granted for consumes it (see ToolRegistry.prepareAuthorization);
+   * every other authorization in the run ignores it.
+   */
+  approvalId?: string;
 }
 
 export interface AgentExecutionResponse {
@@ -121,6 +132,9 @@ export class AgentRuntime {
   private events = this.context.eventBus;
 
   private goals = new GoalManager();
+
+  /** agentId -> the goal an ESCALATE is currently pending resolution for. */
+  private escalatedGoals = new Map<string, string>();
 
   private planner = new PlannerEngine(this.goals);
 
@@ -245,7 +259,40 @@ export class AgentRuntime {
 
     this.context.lifecycle.start(agent.id);
 
-    const goal = this.goals.create(agent.id, request.goal);
+    // Resuming the goal an earlier attempt escalated on (rather than
+    // creating a new one) lets PlannerEngine/AgentExecutor recognize
+    // steps already completed and skip them, instead of replaying
+    // their side effects. This only ever decides which plan to
+    // continue, never whether a tool call is authorized: the gate
+    // still independently validates that any supplied approvalId
+    // actually matches the escalated request before allowing it.
+    //
+    // Resuming requires the caller to explicitly pass an approvalId:
+    // a bare run() with no approvalId is never treated as a resume,
+    // even if its goal text happens to match a stale escalation, so
+    // an unrelated call can't silently inherit someone else's pending
+    // approval flow. The goal text must also still match what
+    // escalated; otherwise this is an unrelated fresh run and the
+    // stale pending approval is left unused.
+    const escalatedGoalId =
+      request.approvalId !== undefined
+        ? this.escalatedGoals.get(agent.id)
+        : undefined;
+    const escalatedGoal =
+      escalatedGoalId !== undefined
+        ? this.goals.get(escalatedGoalId)
+        : undefined;
+
+    const goal =
+      escalatedGoal !== undefined && escalatedGoal.objective === request.goal
+        ? escalatedGoal
+        : this.goals.create(agent.id, request.goal);
+
+    // Whether this call is actually resuming the goal escalatedGoals has
+    // tracked for this agent, as opposed to a fresh/unrelated goal that
+    // merely shares the agent.
+    const isResumeAttempt =
+      escalatedGoal !== undefined && goal.id === escalatedGoal.id;
 
     try {
       this.goals.updateStatus(goal.id, "planning");
@@ -256,6 +303,7 @@ export class AgentRuntime {
         agent,
         goal.objective,
         goal.id,
+        request.approvalId,
       );
 
       if (agent.getState().status === "stopped") {
@@ -263,6 +311,13 @@ export class AgentRuntime {
       }
 
       this.goals.updateStatus(goal.id, "completed");
+
+      // Only clear this agent's slot if it still points at *this* goal -
+      // an unrelated goal finishing must not drop a sibling goal's
+      // pending escalation link.
+      if (this.escalatedGoals.get(agent.id) === goal.id) {
+        this.escalatedGoals.delete(agent.id);
+      }
 
       this.context.lifecycle.complete(agent.id);
 
@@ -278,11 +333,43 @@ export class AgentRuntime {
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
 
-      this.goals.updateStatus(goal.id, "failed");
+      if (
+        isEnforcementEscalation(error) &&
+        agent.getState().status === "running"
+      ) {
+        // An ESCALATE is an expected governance pause, not a crash:
+        // return to idle so the same goal can be retried (with the
+        // approvalId once a reviewer resolves the pending approval)
+        // instead of leaving the agent permanently failed.
+        this.goals.updateStatus(goal.id, "escalated");
+        this.escalatedGoals.set(agent.id, goal.id);
+        this.context.lifecycle.escalate(agent.id, reason);
+      } else if (
+        isResumeAttempt &&
+        isRecoverableApprovalFailure(error) &&
+        agent.getState().status === "running"
+      ) {
+        // The approvalId supplied to resume didn't resolve (unknown,
+        // still pending, or bound to a different request) - nothing
+        // ran, so the goal is exactly where the original escalation
+        // left it. Leave it resumable instead of tearing down the
+        // pending approval link and permanently failing the agent
+        // over a retryable mistake. A rejected/expired/consumed
+        // approval, or any other failure, is never marked recoverable
+        // and falls through to the terminal branch below.
+        this.goals.updateStatus(goal.id, "escalated");
+        this.context.lifecycle.escalate(agent.id, reason);
+      } else {
+        this.goals.updateStatus(goal.id, "failed");
 
-      // A stopped agent is already in a terminal state.
-      if (agent.getState().status !== "stopped") {
-        this.context.lifecycle.fail(agent.id, reason);
+        if (this.escalatedGoals.get(agent.id) === goal.id) {
+          this.escalatedGoals.delete(agent.id);
+        }
+
+        // A stopped agent is already in a terminal state.
+        if (agent.getState().status !== "stopped") {
+          this.context.lifecycle.fail(agent.id, reason);
+        }
       }
 
       throw error;
@@ -586,16 +673,18 @@ getEvidence() {
     return this.create(id, config);
   }
 
-  runAgent(id: string, goal: string = "") {
+  runAgent(id: string, goal: string = "", approvalId?: string) {
     return this.execute({
       agentId: id,
 
       goal,
+
+      approvalId,
     });
   }
 
-  startAgent(id: string, goal: string = "") {
-    return this.runAgent(id, goal);
+  startAgent(id: string, goal: string = "", approvalId?: string) {
+    return this.runAgent(id, goal, approvalId);
   }
 
   completeAgent(id: string) {
