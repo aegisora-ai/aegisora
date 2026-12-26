@@ -3,8 +3,18 @@ const assert = require("node:assert/strict");
 const { AegisoraClient } = require("../dist/index.js");
 
 process.env.OPENAI_API_KEY = "dummy";
-globalThis.fetch = async () =>
-  new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }));
+
+// Each call returns different provider output, as a real provider would.
+// A resume that re-invokes the provider and rebuilds the tool input from
+// this new output would no longer hash to the request the approval was
+// granted for.
+let fetchCalls = 0;
+globalThis.fetch = async () => {
+  fetchCalls += 1;
+  return new Response(
+    JSON.stringify({ choices: [{ message: { content: `ok-${fetchCalls}` } }] }),
+  );
+};
 
 test("agent.run() can be resumed with an approvalId after an ESCALATE, instead of staying failed forever", async () => {
   const client = new AegisoraClient();

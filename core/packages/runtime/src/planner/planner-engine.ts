@@ -136,6 +136,27 @@ step.completed=true;
 
 }
 
+setPendingAuthorization(
+planId:string,
+stepId:string,
+pendingAuthorization:PlanStep["pendingAuthorization"]
+){
+
+const step=
+this.get(planId)
+.steps.find(
+s=>s.id===stepId
+);
+
+if(step){
+
+step.pendingAuthorization=
+pendingAuthorization;
+
+}
+
+}
+
 get(
 id:string
 ){

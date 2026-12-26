@@ -25,6 +25,7 @@ import {
   ProviderExecutionGateway,
   type ProviderName,
 } from "../providers";
+import { isEnforcementEscalation } from "../enforcement/escalation-signal";
 
 export interface ExecutionResult {
   agentId: string;
@@ -72,7 +73,11 @@ constructor(
     approvalId?: string,
   ): Promise<ExecutionResult> {
 
-    let completed = 0;
+    // Steps already completed in an earlier attempt (resumed below)
+    // ran under a prior call to execute(); count them so a resumed
+    // run still reports the plan's true total, not just the steps
+    // this call happened to run.
+    let completed = plan.steps.filter((step) => step.completed).length;
     let lastOutput: unknown = undefined;
 
     let lastTraceId: string | undefined;
@@ -171,42 +176,60 @@ private async executeStep(
         ? approvalId
         : undefined;
 
-    const providerName: ProviderName = "openai";
+    // Resuming a step that already escalated once must re-authorize
+    // the exact payload the reviewer approved: a fresh provider call
+    // can return different output, and ApprovalEngine.validate()
+    // hashes the tool input, so a regenerated input would no longer
+    // match the approved request and fail with a binding mismatch.
+    let providerName: ProviderName;
+    let model: string;
+    let reasoning: string;
+    let toolInput: unknown;
 
-    const providerResponse =
-      await this.providerGateway.generate({
+    if (step.pendingAuthorization) {
+      providerName = step.pendingAuthorization.provider as ProviderName;
+      model = step.pendingAuthorization.model;
+      reasoning = step.pendingAuthorization.reasoning;
+      toolInput = step.pendingAuthorization.toolInput;
+    } else {
+      providerName = "openai";
 
-        agentId: agent.id,
+      const providerResponse =
+        await this.providerGateway.generate({
 
-        provider: providerName,
+          agentId: agent.id,
 
-        request: {
-          prompt: step.description,
-        },
+          provider: providerName,
 
-        metadata: {
-          planId,
-          stepId: step.id,
-          tool: selection.tool.name,
-        },
+          request: {
+            prompt: step.description,
+          },
 
+          metadata: {
+            planId,
+            stepId: step.id,
+            tool: selection.tool.name,
+          },
+
+        });
+
+      model = providerResponse.model;
+      reasoning = providerResponse.output;
+
+      /*
+       * ----------------------------------------------------------
+       * CANONICAL TOOL INPUT
+       * ----------------------------------------------------------
+       *
+       * The provider output participates in the actual tool action.
+       * Snapshot the complete payload before governance.
+       */
+
+      toolInput = structuredClone({
+        task: step.description,
+        reasoning,
       });
-
-    const model = providerResponse.model;
-
-    /*
-     * ----------------------------------------------------------
-     * CANONICAL TOOL INPUT
-     * ----------------------------------------------------------
-     *
-     * The provider output participates in the actual tool action.
-     * Snapshot the complete payload before governance.
-     */
-
-    const toolInput = structuredClone({
-      task: step.description,
-      reasoning: providerResponse.output,
-    });
+    }
 
     /*
      * ----------------------------------------------------------
@@ -217,18 +240,34 @@ private async executeStep(
      * payload.
      */
 
-    const authorization =
-      await this.tools.authorize(
-        agent.id,
-        selection.tool.name,
-        toolInput,
-        {
-          planId,
-          stepId: step.id,
-          confidence: selection.confidence,
-          ...(useApprovalId !== undefined ? { approvalId: useApprovalId } : {}),
-        },
-      );
+    let authorization;
+    try {
+      authorization =
+        await this.tools.authorize(
+          agent.id,
+          selection.tool.name,
+          toolInput,
+          {
+            planId,
+            stepId: step.id,
+            confidence: selection.confidence,
+            ...(useApprovalId !== undefined ? { approvalId: useApprovalId } : {}),
+          },
+        );
+    } catch (error) {
+      if (isEnforcementEscalation(error)) {
+        // Persist exactly what was just authorized so a future resume
+        // of this same step re-authorizes this payload instead of a
+        // freshly generated one.
+        this.planner.setPendingAuthorization(planId, step.id, {
+          provider: providerName,
+          model,
+          reasoning,
+          toolInput,
+        });
+      }
+      throw error;
+    }
 
     const enforcement =
       authorization.enforcement;
@@ -304,7 +343,7 @@ private async executeStep(
         confidence: selection.confidence,
         provider: providerName,
         model,
-        reasoning: providerResponse.output,
+        reasoning,
         result,
         enforcement: {
           decision: enforcement.decision,
@@ -323,7 +362,7 @@ private async executeStep(
     return {
       provider: providerName,
       model,
-      reasoning: providerResponse.output,
+      reasoning,
       tool: selection.tool.name,
       result,
       enforcement: {
