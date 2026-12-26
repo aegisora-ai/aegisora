@@ -46,6 +46,7 @@ import type {
 import { PermissionEngine } from "../permissions";
 import {
   ApprovalEngine,
+  ApprovalValidationError,
 } from "../approval";
 
 import type {
@@ -671,6 +672,9 @@ private authorityExecutionWorkspaceResolver?: (
             permission: "deny",
             policy: "allow",
             security: "allow",
+            // An unknown id is a mistake in what was supplied, not a
+            // decision about the original escalation - safe to retry.
+            recoverableApprovalFailure: true,
           },
           "prevented",
           "not_attempted",
@@ -800,6 +804,14 @@ private authorityExecutionWorkspaceResolver?: (
             permission: "deny",
             policy: "allow",
             security: "allow",
+            // Only a problem with the identity supplied (unknown,
+            // still pending, or bound to a different request) is
+            // retryable. A rejected/expired/consumed approval, an
+            // enterprise binding failure, or anything else is a final
+            // disposition and stays unrecoverable (the default below).
+            recoverableApprovalFailure:
+              error instanceof ApprovalValidationError &&
+              error.recoverable,
           },
           "prevented",
           "not_attempted",

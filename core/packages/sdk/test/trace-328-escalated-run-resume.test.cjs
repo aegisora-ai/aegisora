@@ -157,3 +157,118 @@ test("agent.run() still fails closed on a real error, with no approvalId to retr
     "a genuinely failed agent must still refuse to run again",
   );
 });
+
+test("a mistyped approvalId rejects that resume but leaves the escalation resumable (#345)", async () => {
+  const client = new AegisoraClient();
+  const agent = client.agent({ name: "trace-345-bad-approval-agent" });
+
+  let ran = 0;
+  client.protectTools({
+    agentId: "trace-345-bad-approval-agent",
+    contract: {
+      contractId: "trace-345-bad-approval-contract",
+      agentId: "trace-345-bad-approval-agent",
+      allowedTools: ["refund"],
+      approvalRequiredTools: ["refund"],
+    },
+    tools: [{
+      name: "refund",
+      description: "Improve strategy by issuing a refund",
+      async execute() {
+        ran += 1;
+        return ran;
+      },
+    }],
+  });
+
+  const runtime = client.runtimeInstance();
+
+  await assert.rejects(
+    () => agent.run("x"),
+    /\[ENFORCEMENT:ESCALATE\]/,
+    "run 1 must escalate for human approval",
+  );
+
+  const [pending] = client.approvals.listPending();
+  assert.ok(pending, "the escalation must create a pending approval");
+
+  await assert.rejects(
+    () => agent.run("x", "not-a-real-approval-id"),
+    /Approval not found/,
+    "a mistyped approvalId must reject that specific resume attempt",
+  );
+
+  assert.equal(
+    runtime.getAgentById("trace-345-bad-approval-agent").status,
+    "idle",
+    "a rejected resume attempt must not permanently fail the agent",
+  );
+
+  client.approvals.approve({ approvalId: pending.approvalId, actorId: "reviewer" });
+
+  await agent.run("x", pending.approvalId);
+
+  assert.equal(ran, 1, "the originally escalated goal must still be resumable and run exactly once");
+
+  assert.equal(
+    runtime.getAgentById("trace-345-bad-approval-agent").status,
+    "completed",
+  );
+});
+
+test("a rejected approval still fails the agent closed, unlike a mistyped id (#345)", async () => {
+  const client = new AegisoraClient();
+  const agent = client.agent({ name: "trace-345-rejected-approval-agent" });
+
+  let ran = 0;
+  client.protectTools({
+    agentId: "trace-345-rejected-approval-agent",
+    contract: {
+      contractId: "trace-345-rejected-approval-contract",
+      agentId: "trace-345-rejected-approval-agent",
+      allowedTools: ["refund"],
+      approvalRequiredTools: ["refund"],
+    },
+    tools: [{
+      name: "refund",
+      description: "Improve strategy by issuing a refund",
+      async execute() {
+        ran += 1;
+        return ran;
+      },
+    }],
+  });
+
+  const runtime = client.runtimeInstance();
+
+  await assert.rejects(
+    () => agent.run("x"),
+    /\[ENFORCEMENT:ESCALATE\]/,
+    "run 1 must escalate for human approval",
+  );
+
+  const [pending] = client.approvals.listPending();
+  assert.ok(pending, "the escalation must create a pending approval");
+
+  client.approvals.reject({ approvalId: pending.approvalId, actorId: "reviewer" });
+
+  await assert.rejects(
+    () => agent.run("x", pending.approvalId),
+    /Approval cannot be consumed from status: rejected/,
+    "resuming with a rejected approval must reject",
+  );
+
+  assert.equal(
+    runtime.getAgentById("trace-345-rejected-approval-agent").status,
+    "failed",
+    "a reviewer's explicit rejection is a final decision, not a retryable mistake, so it must fail the agent closed",
+  );
+
+  await assert.rejects(
+    () => agent.run("x"),
+    /Illegal agent lifecycle transition/,
+    "a terminally failed agent must still refuse to run again",
+  );
+
+  assert.equal(ran, 0, "the rejected tool call must never have run");
+});

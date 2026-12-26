@@ -32,6 +32,7 @@ import {
 
 import {
   markEscalation,
+  markRecoverableApprovalFailure,
 } from "../enforcement/escalation-signal";
 
 const TOOL_AUTHORIZATION_MARKER =
@@ -715,9 +716,13 @@ export class ToolRegistry {
       const error = new Error(
         `[ENFORCEMENT:${trustedBinding.result.decision}] ${trustedBinding.result.reason}`,
       );
-      throw trustedBinding.result.decision === "ESCALATE"
-        ? markEscalation(error)
-        : error;
+      if (trustedBinding.result.decision === "ESCALATE") {
+        throw markEscalation(error);
+      }
+      if (trustedBinding.result.recoverableApprovalFailure) {
+        throw markRecoverableApprovalFailure(error);
+      }
+      throw error;
     }
 
     return this.createAuthorizationReceipt(

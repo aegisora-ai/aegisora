@@ -54,6 +54,7 @@ import type {
 
 import {
   isEnforcementEscalation,
+  isRecoverableApprovalFailure,
 } from "../../enforcement/escalation-signal";
 
 export interface AgentExecutionRequest {
@@ -287,6 +288,12 @@ export class AgentRuntime {
         ? escalatedGoal
         : this.goals.create(agent.id, request.goal);
 
+    // Whether this call is actually resuming the goal escalatedGoals has
+    // tracked for this agent, as opposed to a fresh/unrelated goal that
+    // merely shares the agent.
+    const isResumeAttempt =
+      escalatedGoal !== undefined && goal.id === escalatedGoal.id;
+
     try {
       this.goals.updateStatus(goal.id, "planning");
 
@@ -336,6 +343,21 @@ export class AgentRuntime {
         // instead of leaving the agent permanently failed.
         this.goals.updateStatus(goal.id, "escalated");
         this.escalatedGoals.set(agent.id, goal.id);
+        this.context.lifecycle.escalate(agent.id, reason);
+      } else if (
+        isResumeAttempt &&
+        isRecoverableApprovalFailure(error) &&
+        agent.getState().status === "running"
+      ) {
+        // The approvalId supplied to resume didn't resolve (unknown,
+        // still pending, or bound to a different request) - nothing
+        // ran, so the goal is exactly where the original escalation
+        // left it. Leave it resumable instead of tearing down the
+        // pending approval link and permanently failing the agent
+        // over a retryable mistake. A rejected/expired/consumed
+        // approval, or any other failure, is never marked recoverable
+        // and falls through to the terminal branch below.
+        this.goals.updateStatus(goal.id, "escalated");
         this.context.lifecycle.escalate(agent.id, reason);
       } else {
         this.goals.updateStatus(goal.id, "failed");
