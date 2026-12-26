@@ -475,7 +475,7 @@ export class ToolRegistry {
         protectedPolicy,
         agentId,
         allowCountedResume &&
-          this.isCountedResume(protectedPolicy, name, metadata),
+          this.isCountedResume(gate, protectedPolicy, name, metadata),
       );
     }
 
@@ -536,16 +536,30 @@ export class ToolRegistry {
     };
   }
 
+  // A resume is already counted only while its approval can still be used.
   private isCountedResume(
+    gate: EnforcementGate,
     protectedPolicy: ProtectedToolPolicyState,
     name: string,
     metadata: Record<string, unknown> | undefined,
   ): boolean {
     const approvalId = metadata?.approvalId;
-    return (
-      typeof approvalId === "string" &&
-      protectedPolicy.countedEscalations.has(JSON.stringify([name, approvalId]))
-    );
+    if (typeof approvalId !== "string") {
+      return false;
+    }
+    const key = JSON.stringify([name, approvalId]);
+    if (!protectedPolicy.countedEscalations.has(key)) {
+      return false;
+    }
+    const status = gate.getApprovalEngine().get(approvalId)?.status;
+    if (status === "approved") {
+      return true;
+    }
+    // Rejected, expired and consumed approvals can never be resumed.
+    if (status !== "pending") {
+      protectedPolicy.countedEscalations.delete(key);
+    }
+    return false;
   }
 
   private assertProtectedPolicyActive(
@@ -616,6 +630,7 @@ export class ToolRegistry {
     const countedResume =
       allowCountedResume &&
       this.isCountedResume(
+        prepared.gate,
         protectedPolicy,
         prepared.name,
         prepared.metadataSnapshot,
@@ -749,11 +764,12 @@ export class ToolRegistry {
         const approvalId = trustedBinding.metadataSnapshot.approvalId;
         // Only an approval created by this counted call earns a free resume.
         if (
+          prepared.protectedPolicy?.maxExecutions !== undefined &&
           trustedBinding.result.decision === "ESCALATE" &&
           typeof approvalId === "string" &&
           approvalId !== prepared.metadataSnapshot.approvalId
         ) {
-          prepared.protectedPolicy?.countedEscalations.add(
+          prepared.protectedPolicy.countedEscalations.add(
             JSON.stringify([prepared.name, approvalId]),
           );
         }

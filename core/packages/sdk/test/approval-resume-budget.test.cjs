@@ -28,7 +28,7 @@ function setup(agentId, maxExecutions) {
     return pending[pending.length - 1].approvalId;
   };
   const approve = (approvalId) => client.approvals.approve({ approvalId, actorId: "reviewer" });
-  return { refund, lookup, calls, escalate, approve };
+  return { client, refund, lookup, calls, escalate, approve };
 }
 
 test("resuming an approved call does not use a second attempt", async () => {
@@ -70,7 +70,7 @@ test("a rejected resume does not strand the approval", async () => {
   const approvalId = await escalate({ amount: 5 });
   approve(approvalId);
 
-  await assert.rejects(() => refund.execute({ amount: 500 }, { approvalId }), /ENFORCEMENT:BLOCK/);
+  await assert.rejects(() => refund.execute({ amount: 500 }, { approvalId }), /binding mismatch/);
   assert.equal(await refund.execute({ amount: 5 }, { approvalId }), "refunded");
   assert.equal(calls.refund, 1);
 });
@@ -81,4 +81,42 @@ test("an unknown approvalId still counts against the budget", async () => {
 
   await assert.rejects(() => refund.execute({ amount: 5 }, { approvalId: "does-not-exist" }), LIMIT);
   assert.equal(calls.refund, 0);
+});
+
+test("a rejected approval does not reopen an exhausted contract", async () => {
+  const { client, refund, calls, escalate } = setup("budget-rejected", 1);
+  const approvalId = await escalate({ amount: 5 });
+  client.approvals.reject({ approvalId, actorId: "reviewer", reason: "no" });
+  const evidence = () => client.runtimeInstance().getEvidenceByAgent("budget-rejected").length;
+  const before = evidence();
+
+  await assert.rejects(() => refund.execute({ amount: 5 }, { approvalId }), LIMIT);
+  assert.equal(evidence(), before);
+  assert.equal(calls.refund, 0);
+});
+
+test("resuming before the decision is counted, and the approval still works afterwards", async () => {
+  const { refund, calls, escalate, approve } = setup("budget-pending", 1);
+  const approvalId = await escalate({ amount: 5 });
+
+  await assert.rejects(() => refund.execute({ amount: 5 }, { approvalId }), LIMIT);
+  approve(approvalId);
+  assert.equal(await refund.execute({ amount: 5 }, { approvalId }), "refunded");
+  assert.equal(calls.refund, 1);
+});
+
+test("a duplicate resume with budget left runs the handler once", async () => {
+  const { refund, lookup, calls, escalate, approve } = setup("budget-duplicate", 3);
+  const approvalId = await escalate({ amount: 5 });
+  approve(approvalId);
+
+  const results = await Promise.allSettled([
+    refund.execute({ amount: 5 }, { approvalId }),
+    refund.execute({ amount: 5 }, { approvalId }),
+  ]);
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(calls.refund, 1);
+  // Escalation and the duplicate used two of three attempts.
+  await lookup.execute({});
+  await assert.rejects(() => lookup.execute({}), LIMIT);
 });
