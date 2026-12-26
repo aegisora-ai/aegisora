@@ -1,0 +1,88 @@
+name: Creator Security Test Report
+description: Report an Aegisora test result, unexpected behavior, or reproducible security finding.
+title: "[CREATOR TEST] "
+labels:
+  - security
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for independently testing Aegisora.
+
+        Please report exactly what you tested and what happened.
+
+        Positive or negative results are both welcome.
+
+  - type: input
+    id: version
+    attributes:
+      label: Aegisora version
+      placeholder: "v4.x / commit SHA"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: "OS, Node, Python, Go, provider/model"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: test_type
+    attributes:
+      label: Test type
+      options:
+        - Allowed execution
+        - Blocked execution
+        - Escalation
+        - Approval workflow
+        - Authority drift
+        - Tool security
+        - Provider security
+        - Direct bypass attempt
+        - Audit / evidence
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+
+  - type: textarea
+    id: observed
+    attributes:
+      label: Observed result
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Logs, screenshots, trace IDs, decision IDs, or other reproducible artifacts.
+    validations:
+      required: false
+
+  - type: textarea
+    id: impact
+    attributes:
+      label: Security or product impact
+    validations:
+      required: true
