@@ -6,6 +6,9 @@ export interface SecurityAnalyzer {
   analyze(context: SecurityContext): ThreatSignal | null;
 }
 
+// Keys and values are scanned, but adjacent fields must not combine into a phrase.
+const FIELD_SEPARATOR = "\u0000";
+
 /**
  * Extracts scannable text from arbitrary analyzer inputs, including cyclic,
  * null-prototype, BigInt-bearing, binary, and collection objects.
@@ -64,7 +67,7 @@ function extractText(value: unknown, ancestors: WeakSet<object>): string {
         if (kt) parts.push(kt);
         if (vt) parts.push(vt);
       }
-      return parts.join(" ");
+      return parts.join(FIELD_SEPARATOR);
     }
     const record = value as Record<string, unknown>;
     for (const key of Object.keys(record)) {
@@ -76,7 +79,7 @@ function extractText(value: unknown, ancestors: WeakSet<object>): string {
         // Ignore throwing property accessors while continuing extraction.
       }
     }
-    return parts.join(" ");
+    return parts.join(FIELD_SEPARATOR);
   } finally {
     ancestors.delete(value);
   }
