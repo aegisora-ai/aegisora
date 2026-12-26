@@ -305,7 +305,12 @@ export class AgentRuntime {
 
       this.goals.updateStatus(goal.id, "completed");
 
-      this.escalatedGoals.delete(agent.id);
+      // Only clear this agent's slot if it still points at *this* goal -
+      // an unrelated goal finishing must not drop a sibling goal's
+      // pending escalation link.
+      if (this.escalatedGoals.get(agent.id) === goal.id) {
+        this.escalatedGoals.delete(agent.id);
+      }
 
       this.context.lifecycle.complete(agent.id);
 
@@ -334,7 +339,9 @@ export class AgentRuntime {
         this.escalatedGoals.set(agent.id, goal.id);
         this.context.lifecycle.escalate(agent.id, reason);
       } else {
-        this.escalatedGoals.delete(agent.id);
+        if (this.escalatedGoals.get(agent.id) === goal.id) {
+          this.escalatedGoals.delete(agent.id);
+        }
 
         // A stopped agent is already in a terminal state.
         if (agent.getState().status !== "stopped") {
