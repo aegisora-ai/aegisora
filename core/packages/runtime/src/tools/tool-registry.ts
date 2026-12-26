@@ -51,6 +51,8 @@ interface ProtectedToolPolicyState {
   readonly expiresAtMs?: number;
   readonly maxExecutions?: number;
   attemptedExecutions: number;
+  // Escalations already counted above whose approval has not been resumed yet.
+  readonly countedEscalations: Set<string>;
 }
 
 interface ToolAuthorizationBinding {
@@ -375,6 +377,7 @@ export class ToolRegistry {
       expiresAtMs,
       maxExecutions: policy.maxExecutions,
       attemptedExecutions: 0,
+      countedEscalations: new Set<string>(),
     };
 
     // All validation is completed before any registry mutation.
@@ -449,6 +452,7 @@ export class ToolRegistry {
     name: string,
     input: unknown,
     metadata?: Record<string, unknown>,
+    allowCountedResume = false,
   ): PreparedToolAuthorization {
 
     const gate = this.#enforcement;
@@ -467,7 +471,12 @@ export class ToolRegistry {
 
     const protectedPolicy = this.#protectedPoliciesByTool.get(name);
     if (protectedPolicy) {
-      this.assertProtectedPolicyActive(protectedPolicy, agentId);
+      this.assertProtectedPolicyActive(
+        protectedPolicy,
+        agentId,
+        allowCountedResume &&
+          this.isCountedResume(protectedPolicy, name, metadata),
+      );
     }
 
     let inputSnapshot: unknown;
@@ -527,9 +536,22 @@ export class ToolRegistry {
     };
   }
 
+  private isCountedResume(
+    protectedPolicy: ProtectedToolPolicyState,
+    name: string,
+    metadata: Record<string, unknown> | undefined,
+  ): boolean {
+    const approvalId = metadata?.approvalId;
+    return (
+      typeof approvalId === "string" &&
+      protectedPolicy.countedEscalations.has(JSON.stringify([name, approvalId]))
+    );
+  }
+
   private assertProtectedPolicyActive(
     protectedPolicy: ProtectedToolPolicyState,
     agentId: string,
+    countedResume = false,
   ): void {
     if (protectedPolicy.agentId !== agentId) {
       throw new Error(
@@ -545,6 +567,7 @@ export class ToolRegistry {
       );
     }
     if (
+      !countedResume &&
       protectedPolicy.maxExecutions !== undefined &&
       protectedPolicy.attemptedExecutions >= protectedPolicy.maxExecutions
     ) {
@@ -554,9 +577,11 @@ export class ToolRegistry {
     }
   }
 
+  // Returns the key of the counted escalation this call resumes, if any.
   private async runPreflightAndReserveBudget(
     prepared: PreparedToolAuthorization,
-  ): Promise<void> {
+    allowCountedResume = false,
+  ): Promise<string | undefined> {
     const preflight = prepared.tool.preflight;
     if (preflight !== undefined) {
       try {
@@ -583,14 +608,36 @@ export class ToolRegistry {
       }
     }
 
-    if (prepared.protectedPolicy) {
-      this.assertProtectedPolicyActive(
-        prepared.protectedPolicy,
-        prepared.agentId,
-      );
-      // Reserve synchronously after preflight passes and before async governance.
-      prepared.protectedPolicy.attemptedExecutions += 1;
+    const protectedPolicy = prepared.protectedPolicy;
+    if (!protectedPolicy) {
+      return undefined;
     }
+
+    const countedResume =
+      allowCountedResume &&
+      this.isCountedResume(
+        protectedPolicy,
+        prepared.name,
+        prepared.metadataSnapshot,
+      );
+    this.assertProtectedPolicyActive(
+      protectedPolicy,
+      prepared.agentId,
+      countedResume,
+    );
+
+    // Reserve synchronously after preflight passes and before async governance.
+    if (countedResume) {
+      const key = JSON.stringify([
+        prepared.name,
+        prepared.metadataSnapshot.approvalId,
+      ]);
+      protectedPolicy.countedEscalations.delete(key);
+      return key;
+    }
+
+    protectedPolicy.attemptedExecutions += 1;
+    return undefined;
   }
 
   private createAuthorizationReceipt(
@@ -672,30 +719,54 @@ export class ToolRegistry {
   ): Promise<ToolAuthorizationReceipt> {
 
     const prepared =
-      this.prepareAuthorization(agentId, name, input, metadata);
+      this.prepareAuthorization(agentId, name, input, metadata, true);
 
-    await this.runPreflightAndReserveBudget(prepared);
+    const resumedEscalation =
+      await this.runPreflightAndReserveBudget(prepared, true);
 
-    const enforcement = await prepared.gate.enforce({
-      agentId: prepared.agentId,
-      resourceType: "tool",
-      tool: prepared.name,
-      action: "tool.execute",
-      input: structuredClone(prepared.inputSnapshot),
-      metadata: structuredClone(prepared.metadataSnapshot),
-    });
+    let enforcement: EnforcementResult;
+    let trustedBinding: ReturnType<
+      EnforcementGate["getTrustedExecutionBinding"]
+    >;
+    try {
+      enforcement = await prepared.gate.enforce({
+        agentId: prepared.agentId,
+        resourceType: "tool",
+        tool: prepared.name,
+        action: "tool.execute",
+        input: structuredClone(prepared.inputSnapshot),
+        metadata: structuredClone(prepared.metadataSnapshot),
+      });
 
-    const trustedBinding =
-      prepared.gate.getTrustedExecutionBinding(enforcement);
-    if (!trustedBinding) {
-      throw new Error(
-        "[ENFORCEMENT:BLOCK] Enforcement result has no trusted metadata binding.",
-      );
-    }
-    if (trustedBinding.result.decision !== "ALLOW") {
-      throw new Error(
-        `[ENFORCEMENT:${trustedBinding.result.decision}] ${trustedBinding.result.reason}`,
-      );
+      trustedBinding =
+        prepared.gate.getTrustedExecutionBinding(enforcement);
+      if (!trustedBinding) {
+        throw new Error(
+          "[ENFORCEMENT:BLOCK] Enforcement result has no trusted metadata binding.",
+        );
+      }
+      if (trustedBinding.result.decision !== "ALLOW") {
+        const approvalId = trustedBinding.metadataSnapshot.approvalId;
+        // Only an approval created by this counted call earns a free resume.
+        if (
+          trustedBinding.result.decision === "ESCALATE" &&
+          typeof approvalId === "string" &&
+          approvalId !== prepared.metadataSnapshot.approvalId
+        ) {
+          prepared.protectedPolicy?.countedEscalations.add(
+            JSON.stringify([prepared.name, approvalId]),
+          );
+        }
+        throw new Error(
+          `[ENFORCEMENT:${trustedBinding.result.decision}] ${trustedBinding.result.reason}`,
+        );
+      }
+    } catch (error) {
+      // A resume that was not allowed has not used the approval yet.
+      if (resumedEscalation !== undefined) {
+        prepared.protectedPolicy?.countedEscalations.add(resumedEscalation);
+      }
+      throw error;
     }
 
     return this.createAuthorizationReceipt(
