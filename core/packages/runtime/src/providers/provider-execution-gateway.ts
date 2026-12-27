@@ -698,10 +698,23 @@ export class ProviderExecutionGateway {
           );
         }
       }
+      let usageFailure: Record<string, unknown> = {};
+
       if (
         this.enterpriseUsageBridge &&
         response.usage
       ) {
+        const usage = {
+          promptTokens:
+            response.usage.promptTokens,
+
+          completionTokens:
+            response.usage.completionTokens,
+
+          totalTokens:
+            response.usage.totalTokens,
+        };
+
         await this.enterpriseUsageBridge.record({
           traceId:
             enforcement.traceId,
@@ -729,16 +742,7 @@ export class ProviderExecutionGateway {
           outcome:
             "executed",
 
-          usage: {
-            promptTokens:
-              response.usage.promptTokens,
-
-            completionTokens:
-              response.usage.completionTokens,
-
-            totalTokens:
-              response.usage.totalTokens,
-          },
+          usage,
 
           metadata: {
             ...(input.context?.metadata ?? {}),
@@ -746,6 +750,21 @@ export class ProviderExecutionGateway {
             source:
               "provider-execution-gateway",
           },
+        }).catch((error: unknown) => {
+          // The provider has already answered. Failing here would make the
+          // caller pay again, so report the failure in the evidence instead.
+          usageFailure = {
+            usageRecording: {
+              status: "failed",
+              errorName: error instanceof Error
+                ? error.name
+                : "UnknownError",
+              // Counts can be anything a provider returned.
+              ...(Object.values(usage).every(Number.isFinite)
+                ? { usage }
+                : {}),
+            },
+          };
         });
       }
 
@@ -764,6 +783,7 @@ export class ProviderExecutionGateway {
             outcome: "succeeded",
             provider: providerName,
             model,
+            ...usageFailure,
             finalizedAt: new Date().toISOString(),
           },
         },
