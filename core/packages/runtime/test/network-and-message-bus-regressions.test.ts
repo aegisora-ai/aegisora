@@ -237,3 +237,152 @@ test("MessageBus: validates handler type, message metadata/date, non-cloneable c
     /Agent message content must be structured-cloneable/,
   );
 });
+
+function createMessageBus() {
+  const registry = new AgentRegistry();
+  registry.register(new Agent({ id: "sender", name: "Sender" }));
+  registry.register(new Agent({ id: "recipient", name: "Recipient" }));
+  const message: AgentMessage = {
+    id: "msg-delivery",
+    from: "sender",
+    to: "recipient",
+    content: "hello",
+    createdAt: new Date("2026-04-01T00:00:00.000Z"),
+  };
+
+  return { registry, bus: new MessageBus(registry), message };
+}
+
+for (const [position, failingIndex] of [["first", 0], ["middle", 1], ["last", 2]] as const) {
+  test(`MessageBus: delivers to every handler once and in order when the ${position} handler fails`, async () => {
+    const { bus, message } = createMessageBus();
+    const failure = new TypeError("boom");
+    const calls: string[] = [];
+
+    for (const index of [0, 1, 2]) {
+      bus.subscribe("recipient", async () => {
+        calls.push(`start-${index}`);
+        await Promise.resolve();
+        calls.push(`end-${index}`);
+        if (index === failingIndex) {
+          throw failure;
+        }
+      });
+    }
+
+    // A single failure keeps its identity instead of being wrapped
+    await assert.rejects(
+      () => bus.send(message),
+      (error) => error === failure,
+    );
+    assert.deepEqual(calls, [
+      "start-0", "end-0",
+      "start-1", "end-1",
+      "start-2", "end-2",
+    ]);
+  });
+}
+
+test("MessageBus: reports several handler failures as an AggregateError in delivery order", async () => {
+  const { bus, message } = createMessageBus();
+  const syncFailure = new Error("sync failure");
+  const calls: number[] = [];
+
+  bus.subscribe("recipient", () => {
+    calls.push(1);
+    throw syncFailure;
+  });
+  bus.subscribe("recipient", async () => {
+    calls.push(2);
+  });
+  bus.subscribe("recipient", async () => {
+    calls.push(3);
+    throw undefined;
+  });
+
+  await assert.rejects(
+    () => bus.send(message),
+    (error) => {
+      assert.ok(error instanceof AggregateError);
+      assert.equal(error.message, "2 message handlers failed.");
+      assert.equal(error.errors.length, 2);
+      assert.strictEqual(error.errors[0], syncFailure);
+      assert.strictEqual(error.errors[1], undefined);
+      return true;
+    },
+  );
+  assert.deepEqual(calls, [1, 2, 3]);
+});
+
+test("MessageBus: still rejects when a handler throws a falsy value", async () => {
+  for (const thrown of [undefined, null, ""]) {
+    const { bus, message } = createMessageBus();
+    let laterCalls = 0;
+
+    bus.subscribe("recipient", async () => {
+      throw thrown;
+    });
+    bus.subscribe("recipient", async () => {
+      laterCalls += 1;
+    });
+
+    const outcome = await bus.send(message).then(
+      () => ({ rejected: false, reason: undefined as unknown }),
+      (reason: unknown) => ({ rejected: true, reason }),
+    );
+    assert.deepEqual(outcome, { rejected: true, reason: thrown });
+    assert.equal(laterCalls, 1);
+  }
+});
+
+test("MessageBus: resolves without handlers and when every handler succeeds", async () => {
+  const { bus, message } = createMessageBus();
+  const calls: number[] = [];
+
+  await bus.send(message);
+
+  bus.subscribe("recipient", async () => {
+    calls.push(1);
+  });
+  bus.subscribe("recipient", async () => {
+    calls.push(2);
+  });
+  await bus.send(message);
+
+  assert.deepEqual(calls, [1, 2]);
+});
+
+test("MessageBus: a failing handler that removes the recipient still stops delivery", async () => {
+  const { registry, bus, message } = createMessageBus();
+  let laterCalls = 0;
+
+  bus.subscribe("recipient", async () => {
+    registry.remove("recipient");
+    throw new Error("removed and failed");
+  });
+  bus.subscribe("recipient", async () => {
+    laterCalls += 1;
+  });
+
+  await assert.rejects(() => bus.send(message), /removed and failed/);
+  assert.equal(laterCalls, 0);
+  assert.deepEqual(bus.agents(), []);
+});
+
+test("MessageBus: delivers nothing when the sender or recipient is not registered", async () => {
+  const { bus, message } = createMessageBus();
+  let calls = 0;
+  bus.subscribe("recipient", async () => {
+    calls += 1;
+  });
+
+  await assert.rejects(
+    () => bus.send({ ...message, from: "unknown" }),
+    /Unknown or unregistered sender identity: unknown/,
+  );
+  await assert.rejects(
+    () => bus.send({ ...message, to: "unknown" }),
+    /Unknown or unregistered recipient identity: unknown/,
+  );
+  assert.equal(calls, 0);
+});
