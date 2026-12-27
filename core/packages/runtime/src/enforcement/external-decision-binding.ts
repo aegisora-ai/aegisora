@@ -156,7 +156,7 @@ function recomputeDecisionRef(
       return null;
     }
 
-    if (!(field in content)) {
+    if (!Object.prototype.hasOwnProperty.call(content, field)) {
       return null;
     }
 
@@ -215,8 +215,26 @@ export function verifyExternalDecision(
       };
     }
 
+    const parsed =
+      JSON.parse(event.content) as unknown;
+
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed)
+    ) {
+      return {
+        valid: false,
+        eventIdValid: true,
+        signatureValid: true,
+        decisionRefValid: false,
+        reason:
+          "External decision event content must be a JSON object.",
+      };
+    }
+
     const content =
-      JSON.parse(event.content) as Record<string, unknown>;
+      parsed as Record<string, unknown>;
 
     const recomputedDecisionRef =
       recomputeDecisionRef(content);
@@ -309,27 +327,44 @@ export function verifyExecutionBinding(
     args: unknown;
   },
 ): ExternalExecutionBindingResult {
-  const expectedToolHash =
-    sha256Prefixed(
-      execution.tool,
-    );
+  let toolHashValid = false;
+  let argsHashValid = false;
+  let agentBindingValid = false;
 
-  const expectedArgsHash =
-    sha256Prefixed(
-      canonicalJson(execution.args),
-    );
+  try {
+    const expectedToolHash =
+      sha256Prefixed(
+        execution.tool,
+      );
 
-  const toolHashValid =
-    expectedToolHash ===
-    binding.actionBindingToolHash;
+    toolHashValid =
+      expectedToolHash ===
+      binding.actionBindingToolHash;
 
-  const argsHashValid =
-    expectedArgsHash ===
-    binding.actionBindingArgsHash;
+    agentBindingValid =
+      execution.agentId ===
+      binding.actionBindingAgentId;
 
-  const agentBindingValid =
-    execution.agentId ===
-    binding.actionBindingAgentId;
+    const expectedArgsHash =
+      sha256Prefixed(
+        canonicalJson(execution.args),
+      );
+
+    argsHashValid =
+      expectedArgsHash ===
+      binding.actionBindingArgsHash;
+  } catch (error) {
+    return {
+      valid: false,
+      toolHashValid,
+      argsHashValid: false,
+      agentBindingValid,
+      reason:
+        error instanceof Error
+          ? error.message
+          : String(error),
+    };
+  }
 
   if (!toolHashValid) {
     return {
