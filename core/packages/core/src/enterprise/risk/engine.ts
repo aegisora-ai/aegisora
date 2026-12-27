@@ -119,7 +119,7 @@ export class DeterministicRiskEngine
 
     return {
       id: riskAssessmentId(
-        `${request.workspaceId}:${request.agentId}:${Date.now()}`,
+        `${request.workspaceId}:${request.agentId}:${Date.now()}:${crypto.randomUUID()}`,
       ),
       workspaceId:
         request.workspaceId,
