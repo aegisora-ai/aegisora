@@ -36,6 +36,7 @@ class CountingEnforcementGate extends EnforcementGate {
   enforceCalls = 0;
   lastResult?: EnforcementResult;
   beforeEnforce?: () => Promise<void>;
+  afterEnforce?: () => void;
 
   override async enforce(
     request: Parameters<EnforcementGate["enforce"]>[0],
@@ -46,6 +47,7 @@ class CountingEnforcementGate extends EnforcementGate {
     }
     const result = await super.enforce(request);
     this.lastResult = structuredClone(result);
+    this.afterEnforce?.();
     return result;
   }
 }
@@ -382,6 +384,45 @@ async function testReceiptTamperingReplayAndSealBinding(): Promise<void> {
   console.log("PASS: receipt replay prevented.");
 }
 
+async function testStoppedDelegateCannotExecute(): Promise<void> {
+  console.log("[108G] STOPPED DELEGATE");
+  for (const [timing, expectedError] of [
+    ["before", /\[DELEGATION_CONTRACT:BLOCK\] Agent is stopped: b/],
+    ["after", /\[ENFORCEMENT:BLOCK\] Agent is stopped: b/],
+  ] as const) {
+    const harness = createHarness();
+    const { lifecycle, evidenceStore } = harness.context;
+    lifecycle.start("b");
+    if (timing === "before") {
+      lifecycle.stop("b");
+    } else {
+      harness.gate.afterEnforce = () => lifecycle.stop("b");
+    }
+
+    await assert.rejects(
+      () => harness.registry.executeContractDelegated(
+        "reports",
+        { reportId: "stopped-delegate" },
+        { agentId: "b" },
+        issueContract({ contractId: `trace108-stopped-${timing}` }),
+        { nodes: [], edges: [] } as CompromiseSimulationGraph,
+        "task-42",
+      ),
+      expectedError,
+    );
+
+    assert.equal(harness.executions, 0);
+    assert.equal(
+      harness.gate.lastResult?.decision,
+      timing === "before" ? "BLOCK" : "ALLOW",
+    );
+    const evidence = evidenceStore.getAll().at(-1);
+    assert.equal(evidence?.enforcementStatus, "prevented");
+    assert.equal(evidence?.executionOutcome, "not_attempted");
+    console.log(`PASS: delegate stopped ${timing} authorization does not execute.`);
+  }
+}
+
 async function main(): Promise<void> {
   console.log("\n==================================================");
   console.log(" TRACE 108 - CANONICAL CONTRACT DELEGATION");
@@ -392,6 +433,7 @@ async function main(): Promise<void> {
   await testTaskBindingMismatchBlocks();
   await testCallerAuthorityInputsAreIgnored();
   await testReceiptTamperingReplayAndSealBinding();
+  await testStoppedDelegateCannotExecute();
   console.log("\n==================================================");
   console.log(" TRACE 108 - ALL ASSERTIONS PASSED");
   console.log("==================================================");
