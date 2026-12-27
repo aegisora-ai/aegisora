@@ -126,6 +126,12 @@ async function runContractExpiryTimezoneTest() {
     ["2027-01-01 12:00:00+05:00", Date.UTC(2027, 0, 1, 7)],
     ["2027-01-01T12:00:00-0500", Date.UTC(2027, 0, 1, 17)],
     ["2027-01-01", Date.UTC(2027, 0, 1)],
+    // Surrounding whitespace does not change the meaning.
+    [" 2027-01-01 12:00:00 ", noonUtc],
+    ["2027-01-01 12:00:00\n", noonUtc],
+    [" 2027-01-01T12:00:00 ", noonUtc],
+    [" 2027-01-01T12:00:00+05:00 ", Date.UTC(2027, 0, 1, 7)],
+    [" 2027-01-01 ", Date.UTC(2027, 0, 1)],
   ];
 
   const register = (expiresAt: string) => {
@@ -172,7 +178,7 @@ async function runContractExpiryTimezoneTest() {
         );
       }
 
-      for (const expiresAt of ["", "not-a-date", "2027-13-01T12:00:00", "2027-01-01T25:00:00"]) {
+      for (const expiresAt of ["", " ", "not-a-date", "2027-13-01T12:00:00", "2027-01-01T25:00:00"]) {
         assert.throws(() => register(expiresAt), /Invalid contract expiration/);
       }
     }

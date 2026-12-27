@@ -123,8 +123,9 @@ const DATE_TIME_WITHOUT_OFFSET =
 // Date.parse() reads a date-time without an offset in the server's timezone.
 // Read it as UTC so a contract expires at the same moment everywhere.
 function parseContractExpiration(value: string): number {
+  const trimmed = value.trim();
   return Date.parse(
-    DATE_TIME_WITHOUT_OFFSET.test(value) ? `${value}Z` : value,
+    DATE_TIME_WITHOUT_OFFSET.test(trimmed) ? `${trimmed}Z` : trimmed,
   );
 }
 
