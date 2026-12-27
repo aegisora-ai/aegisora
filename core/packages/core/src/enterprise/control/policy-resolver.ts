@@ -2,6 +2,10 @@
   PolicyRegistry,
 } from "../policies";
 
+import {
+  selectMatchingRule,
+} from "../policies/matching";
+
 import type {
   PolicyResolution,
 } from "./types";
@@ -44,20 +48,18 @@ export class ControlPolicyResolver {
         continue;
       }
 
-      for (const rule of version.document.rules) {
+      const matchedRule =
+        selectMatchingRule(
+          version.document.rules,
+          request,
+        );
 
-        if (
-          rule.action !== request.action &&
-          rule.action !== "*"
-        ) {
-          continue;
-        }
-
+      if (matchedRule) {
         return {
           policy,
           version,
           matched: true,
-          effect: rule.effect,
+          effect: matchedRule.effect,
         };
       }
 
