@@ -93,6 +93,8 @@ test("destructive action is detected across common name formats", () => {
     "XMLDelete",
     "drop_table",
     "purge_all",
+    "truncateRecords",
+    "destroy-cache",
   ]) {
 
     const signals =

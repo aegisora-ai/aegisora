@@ -23,6 +23,19 @@ function payloadText(
   }
 }
 
+function normalizeActionText(
+  action: string,
+): string {
+
+  return action
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_.-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
 function signal(
   type: DetectionSignal["type"],
   severity: DetectionSignal["severity"],
@@ -55,14 +68,9 @@ export class DeterministicDetectionEngine
     const results: DetectionSignal[] = [];
 
     const action =
-      request.action.toLowerCase();
-
-    const destructiveAction =
-      request.action
-        .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
-        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-        .replace(/[_.-]+/g, " ")
-        .toLowerCase();
+      normalizeActionText(
+        request.action,
+      );
 
     const body =
       payloadText(
@@ -95,8 +103,8 @@ export class DeterministicDetectionEngine
     }
 
     if (
-      /\b(drop|truncate|delete)\b/.test(destructiveAction) ||
-      /\b(destroy|wipe|purge)\b/.test(destructiveAction)
+      /\b(drop|truncate|delete)\b/.test(action) ||
+      /\b(destroy|wipe|purge)\b/.test(action)
     ) {
 
       results.push(
