@@ -10,6 +10,16 @@ export type {
   EnforcementAuditRecord,
 } from "./types";
 
+export {
+  FileRateLimitStore,
+  MemoryRateLimitStore,
+} from "./rate-limiter";
+
+export type {
+  RateLimitDecision,
+  RateLimitStore,
+} from "./rate-limiter";
+
 export * from "./enterprise-entitlement-bridge";
 
 export * from "./canonical-control-plane-runtime";

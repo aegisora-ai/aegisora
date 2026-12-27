@@ -178,7 +178,7 @@ Read this before relying on Aegisora.
 - No independent security audit or certification. We make no SOC 2, ISO/IEC 27001, HIPAA or GDPR claim. See [compliance readiness](./docs/security/COMPLIANCE_READINESS.md).
 - Results are produced by the maintainers. Nothing here has been independently verified yet.
 - The prompt-injection guard is pattern-based. Paraphrased payloads can bypass it, and broad patterns can block harmless text.
-- Rate limiting is in-memory and per gate instance. It resets on restart.
+- Rate limiting defaults to in-memory and per gate instance (resetting on restart). Pass a `FileRateLimitStore` via `rateLimitStore` to persist limits across restarts for a single process.
 - In the live provider matrix, `ESCALATE` is triggered by a caller-supplied review flag, not by automatic detection.
 - The vehicle-security scenario suite is partly executed: see [`mobility/README.md`](./mobility/README.md) for what ran and what did not.
 

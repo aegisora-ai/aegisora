@@ -1,3 +1,4 @@
+import type { RateLimitStore } from "../enforcement/rate-limiter";
 import type {
   EnterpriseApprovalRuntimeConfig,
 } from "../enforcement/types";
@@ -922,7 +923,13 @@ export class ProviderExecutionGateway {
     return this.enforcement
       .getEnterpriseEvidenceBridge();
   }
-    configureEnterpriseEntitlement(
+  configureRateLimitStore(
+    store: RateLimitStore,
+  ): void {
+    this.enforcement.configureRateLimitStore(store);
+  }
+
+  configureEnterpriseEntitlement(
     config: EnterpriseEntitlementRuntimeConfig,
   ): void {
     this.enforcement.configureEnterpriseEntitlement(
