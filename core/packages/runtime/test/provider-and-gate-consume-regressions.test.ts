@@ -98,6 +98,39 @@ async function testProviderUrlEncodingAndSystemPrompt(): Promise<void> {
   }
 }
 
+async function testAnthropicTemperatureDefaultsToOmitted(): Promise<void> {
+  const prevKey = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = "test-anthropic-key";
+
+  const calls: Array<Record<string, unknown>> = [];
+  const stubClient = {
+    async post<T>(_url: string, body: Record<string, unknown>): Promise<T> {
+      calls.push(body);
+      return { content: [{ type: "text", text: "ok" }] } as T;
+    },
+  };
+
+  try {
+    const anthropic = new AnthropicProvider();
+    (anthropic as unknown as { client: typeof stubClient }).client = stubClient;
+
+    await anthropic.generate(
+      { model: "claude-opus-5-6", prompt: "hi" },
+      runtimeCtx,
+    );
+    assert.equal("temperature" in calls[0]!, false);
+
+    await anthropic.generate(
+      { model: "claude-opus-5-6", prompt: "hi", temperature: 0.2 },
+      runtimeCtx,
+    );
+    assert.equal(calls[1]!.temperature, 0.2);
+  } finally {
+    if (prevKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = prevKey;
+  }
+}
+
 async function testEnforcementGateConcurrentConsumeFailsClosed(): Promise<void> {
   const context = new RuntimeContext();
   context.agentRegistry.register({
@@ -171,6 +204,7 @@ async function testEnforcementGateConcurrentConsumeFailsClosed(): Promise<void> 
 
 async function main(): Promise<void> {
   await testProviderUrlEncodingAndSystemPrompt();
+  await testAnthropicTemperatureDefaultsToOmitted();
   await testEnforcementGateConcurrentConsumeFailsClosed();
   console.log("PASSED: provider-and-gate-consume-regressions.test.ts");
 }
