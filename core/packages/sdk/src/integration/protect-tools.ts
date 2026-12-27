@@ -75,13 +75,12 @@ function validateContract(contract: AegisoraTaskContract, agentId: string) {
     }
   }
 
-  let expiresAtMs: number | undefined;
   if (contract.expiresAt !== undefined) {
     if (typeof contract.expiresAt !== "string") {
       throw new Error("contract.expiresAt must be an ISO date string.");
     }
-    expiresAtMs = Date.parse(contract.expiresAt);
-    if (!Number.isFinite(expiresAtMs)) {
+    // Validity check only: the runtime decides which moment the value means.
+    if (!Number.isFinite(Date.parse(contract.expiresAt))) {
       throw new Error("contract.expiresAt is not a valid date.");
     }
   }
@@ -96,7 +95,6 @@ function validateContract(contract: AegisoraTaskContract, agentId: string) {
     contractId,
     allowedTools,
     approvalRequiredTools,
-    expiresAtMs,
     maxExecutions,
   };
 }

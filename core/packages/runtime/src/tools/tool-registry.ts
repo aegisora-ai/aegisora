@@ -30,6 +30,11 @@ import {
   DelegationAuthority,
 } from "../authorization/delegation-authority";
 
+import {
+  markEscalation,
+  markRecoverableApprovalFailure,
+} from "../enforcement/escalation-signal";
+
 const TOOL_AUTHORIZATION_MARKER =
   Symbol("aegisora.tool.authorization");
 
@@ -112,6 +117,17 @@ function deepFreezeSnapshot<T>(
     }
   }
   return Object.freeze(value) as T;
+}
+
+const DATE_TIME_WITHOUT_OFFSET =
+  /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/i;
+
+// Date.parse() reads a date-time without an offset in the server's timezone.
+// Read it as UTC so a contract expires at the same moment everywhere.
+function parseContractExpiration(value: string): number {
+  return Date.parse(
+    DATE_TIME_WITHOUT_OFFSET.test(value) ? `${value}Z` : value,
+  );
 }
 
 export class ToolRegistry {
@@ -298,7 +314,7 @@ export class ToolRegistry {
         );
       }
 
-      expiresAtMs = Date.parse(policy.expiresAt);
+      expiresAtMs = parseContractExpiration(policy.expiresAt);
 
       if (!Number.isFinite(expiresAtMs)) {
         throw new Error(
@@ -445,6 +461,21 @@ export class ToolRegistry {
     name: string,
   ) {
     return this.#tools.has(name);
+  }
+
+  /**
+   * Whether this tool's contract requires human review before
+   * execution. Lets a caller decide, before authorizing, whether an
+   * approvalId it is holding actually applies to this tool.
+   */
+  isApprovalRequired(
+    name: string,
+  ): boolean {
+    return (
+      this.#protectedPoliciesByTool
+        .get(name)
+        ?.approvalRequiredTools.has(name) ?? false
+    );
   }
 
   private prepareAuthorization(
@@ -773,9 +804,16 @@ export class ToolRegistry {
             JSON.stringify([prepared.name, approvalId]),
           );
         }
-        throw new Error(
+        const error = new Error(
           `[ENFORCEMENT:${trustedBinding.result.decision}] ${trustedBinding.result.reason}`,
         );
+        if (trustedBinding.result.decision === "ESCALATE") {
+          throw markEscalation(error);
+        }
+        if (trustedBinding.result.recoverableApprovalFailure) {
+          throw markRecoverableApprovalFailure(error);
+        }
+        throw error;
       }
     } catch (error) {
       // A resume that was not allowed has not used the approval yet.

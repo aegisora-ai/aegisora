@@ -105,6 +105,87 @@ async function runContractExpiryExecutionTest() {
   assert.equal(executed, false);
 }
 
+async function runContractExpiryTimezoneTest() {
+  const originalTimezone = process.env.TZ;
+  const originalNow = Date.now;
+  const noonUtc = Date.UTC(2027, 0, 1, 12);
+  const cases: ReadonlyArray<readonly [string, number]> = [
+    // No offset: read as UTC.
+    ["2027-01-01T12:00", noonUtc],
+    ["2027-01-01T12:00:00", noonUtc],
+    ["2027-01-01T12:00:00.5", noonUtc + 500],
+    ["2027-01-01T12:00:00.123456", noonUtc + 123],
+    ["2027-01-01 12:00:00", noonUtc],
+    ["2027-01-01t12:00:00", noonUtc],
+    // 02:30 does not exist in New York on this day.
+    ["2027-03-14T02:30:00", Date.UTC(2027, 2, 14, 2, 30)],
+    // Explicit offsets and date-only values keep their meaning.
+    ["2027-01-01T12:00:00Z", noonUtc],
+    ["2027-01-01t12:00:00z", noonUtc],
+    ["2027-01-01T12:00:00+05:00", Date.UTC(2027, 0, 1, 7)],
+    ["2027-01-01 12:00:00+05:00", Date.UTC(2027, 0, 1, 7)],
+    ["2027-01-01T12:00:00-0500", Date.UTC(2027, 0, 1, 17)],
+    ["2027-01-01", Date.UTC(2027, 0, 1)],
+  ];
+
+  const register = (expiresAt: string) => {
+    const context = new RuntimeContext();
+    context.agentRegistry.register(new Agent({ id: "agent-1", name: "agent-1" }));
+    const registry = new ToolRegistry(Symbol("test-exec"));
+    registry.setEnforcementGate(new EnforcementGate(context));
+    registry.registerProtectedTools(
+      [{ name: "echo", description: "echo tool", execute: async (input) => input }],
+      {
+        contractId: "contract-tz",
+        agentId: "agent-1",
+        allowedTools: ["echo"],
+        expiresAt,
+      },
+    );
+    return registry;
+  };
+
+  try {
+    for (const [timezone, offsetMinutes] of [
+      ["UTC", 0],
+      ["America/New_York", 300],
+      ["Asia/Karachi", -300],
+    ] as const) {
+      process.env.TZ = timezone;
+      assert.equal(new Date(noonUtc).getTimezoneOffset(), offsetMinutes);
+
+      for (const [expiresAt, expiresAtMs] of cases) {
+        const label = `${expiresAt} in ${timezone}`;
+        const registry = register(expiresAt);
+
+        Date.now = () => expiresAtMs - 1;
+        await assert.doesNotReject(
+          () => registry.authorize("agent-1", "echo", {}),
+          `${label} expired early`,
+        );
+
+        Date.now = () => expiresAtMs;
+        await assert.rejects(
+          () => registry.authorize("agent-1", "echo", {}),
+          /Task contract expired: contract-tz/,
+          `${label} expired late`,
+        );
+      }
+
+      for (const expiresAt of ["", "not-a-date", "2027-13-01T12:00:00", "2027-01-01T25:00:00"]) {
+        assert.throws(() => register(expiresAt), /Invalid contract expiration/);
+      }
+    }
+  } finally {
+    Date.now = originalNow;
+    if (originalTimezone === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = originalTimezone;
+    }
+  }
+}
+
 function runBridgeIntegrityTests() {
   let capturedAudit: Record<string, unknown> | undefined;
   const auditBridge = new EnterpriseAuditRuntimeBridge({
@@ -170,6 +251,7 @@ function runBridgeIntegrityTests() {
 async function main() {
   runToolSecurityTests();
   await runContractExpiryExecutionTest();
+  await runContractExpiryTimezoneTest();
   runBridgeIntegrityTests();
   console.log("tools-security-contract-and-audit-regressions.test.ts passed");
 }

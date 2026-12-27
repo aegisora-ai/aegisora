@@ -54,6 +54,16 @@ export interface EnforcementResult {
     | "not_attempted"
     | "succeeded"
     | "failed";
+
+  /**
+   * Set only on a BLOCK caused by a problem with the approvalId
+   * *supplied* when resuming (unknown, still pending, or bound to a
+   * different request) - never set for a preflight rejection, an
+   * expired task contract, a permission denial, or an approval that
+   * was explicitly rejected/expired/consumed. Those remain a final
+   * disposition. See ApprovalValidationError.recoverable.
+   */
+  recoverableApprovalFailure?: boolean;
 }
 
 export interface EnforcementAuditRecord {

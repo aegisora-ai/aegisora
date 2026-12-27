@@ -303,6 +303,55 @@ test("protectTools: contract with maxExecutions above 1000000 is rejected", () =
   }), /between 1 and 1000000/);
 });
 
+for (const [timezone, offsetMinutes] of [["UTC", 0], ["America/New_York", 300], ["Asia/Karachi", -300]]) {
+  test(`protectTools: expiresAt without an offset is read as UTC in ${timezone}`, async (t) => {
+    const originalTimezone = process.env.TZ;
+    const originalNow = Date.now;
+    t.after(() => {
+      Date.now = originalNow;
+      if (originalTimezone === undefined) delete process.env.TZ;
+      else process.env.TZ = originalTimezone;
+    });
+    const noonUtc = Date.UTC(2027, 0, 1, 12);
+    process.env.TZ = timezone;
+    assert.equal(new Date(noonUtc).getTimezoneOffset(), offsetMinutes);
+
+    const client = createClient("pt-expiry-tz-agent");
+    const [lookup] = client.protectTools({
+      agentId: "pt-expiry-tz-agent",
+      contract: contract("pt-expiry-tz-agent", { expiresAt: "2027-01-01T12:00:00" }),
+      tools: [{
+        name: "crm.lookup",
+        description: "Lookup.",
+        async execute() { return "ok"; },
+      }],
+    });
+
+    Date.now = () => noonUtc - 1;
+    assert.equal(await lookup.execute({}), "ok");
+    Date.now = () => noonUtc;
+    await assert.rejects(() => lookup.execute({}), /Task contract expired/);
+  });
+}
+
+test("protectTools: contract with an invalid expiresAt is rejected", () => {
+  const client = createClient("pt-bad-expiry-agent");
+  const protectWith = (expiresAt) => client.protectTools({
+    agentId: "pt-bad-expiry-agent",
+    contract: contract("pt-bad-expiry-agent", { expiresAt }),
+    tools: [{
+      name: "crm.lookup",
+      description: "Lookup.",
+      async execute() { return "ok"; },
+    }],
+  });
+
+  for (const expiresAt of ["", "not-a-date", "2027-13-01T12:00:00"]) {
+    assert.throws(() => protectWith(expiresAt), /contract\.expiresAt is not a valid date/);
+  }
+  assert.throws(() => protectWith(1798804800000), /contract\.expiresAt must be an ISO date string/);
+});
+
 test("protectTools: tool name validation rejects invalid characters", () => {
   const client = createClient("pt-bad-name-agent");
   assert.throws(() => client.protectTools({
