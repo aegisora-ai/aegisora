@@ -38,6 +38,7 @@ export class EnterpriseRecoveryEngine {
     return Object.freeze({
       ...snapshot,
       state: nextState,
+      failures: nextState === "HEALTHY" ? [] : snapshot.failures,
       acceptingExecution:
         nextState === "SAFE_MODE"
           ? false
