@@ -293,4 +293,4 @@ Before a release, maintainers may reorganize these entries into the appropriate 
 * [Releases](https://github.com/aegisora-ai/aegisora/releases)
 * [Issues](https://github.com/aegisora-ai/aegisora/issues)
 * [Contributing](./CONTRIBUTING.md)
-* [Security](./docs/security/validation.md)
+* [Security](./SECURITY.md)
