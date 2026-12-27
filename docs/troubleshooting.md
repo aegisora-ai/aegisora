@@ -49,7 +49,7 @@ If a block message is not in this table, the message itself is the reason. Look 
 
 ### Why an action escalates
 
-- The tool is listed in `approvalRequiredTools` in the task contract (for example `gmail.send_message` in the Gmail connector always escalates).
+- The tool is listed in `approvalRequiredTools` in the task contract (for example `gmail.send_message` in the Gmail connector). A call that the security guard blocks does not get that far.
 - The permission check answered "review" (`Execution requires permission review`).
 
 After a human approves the pending request, resume it with the same input. An approval is single use and bound to the agent, the action and the exact input. See [Aegisora Connect: Gmail](./connect-gmail.md#approvals).

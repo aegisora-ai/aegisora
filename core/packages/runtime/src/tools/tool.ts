@@ -43,6 +43,13 @@ export interface ToolExecutionPolicy {
   readonly agentId: string;
   readonly allowedTools: readonly string[];
   readonly approvalRequiredTools?: readonly string[];
+  /**
+   * Input fields that list the recipients of an approval-required tool, by
+   * tool name. The security guard does not treat an address in these fields as
+   * email exfiltration, so the call reaches the approver. Ignored for tools that
+   * are not in approvalRequiredTools.
+   */
+  readonly recipientFields?: Readonly<Record<string, readonly string[]>>;
   readonly expiresAt?: string;
   readonly maxExecutions?: number;
 }

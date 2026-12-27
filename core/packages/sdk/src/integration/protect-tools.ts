@@ -249,6 +249,10 @@ export function protectTools(
       allowedTools: [...contract.allowedTools],
       approvalRequiredTools: [...contract.approvalRequiredTools],
 
+      ...(options.contract.recipientFields !== undefined
+        ? { recipientFields: options.contract.recipientFields }
+        : {}),
+
       ...(options.contract.expiresAt !== undefined
         ? { expiresAt: options.contract.expiresAt }
         : {}),

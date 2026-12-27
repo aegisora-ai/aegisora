@@ -132,6 +132,7 @@ await refund.execute({ customerId: "c-1", amount: 9999 }, { approvalId });
 - **Execution surface:** tool input, and outbound network tools.
 - **Runtime control:**
   - The security guard blocks input that combines a transfer verb or URL with credentials (`api key`, `token`, `password`, …), sensitive data (`ssn`, `credit card`, `iban`, …) or an email address.
+  - For a tool in `approvalRequiredTools`, the contract can name the input fields that hold recipients in `recipientFields`. An address in those fields does not count as exfiltration, so the call escalates instead of being blocked. The Gmail and Google Calendar connectors do this. Every other check still reads those fields.
   - For network tools, add a `preflight` that only allows known destinations. A preflight rejection is recorded as a `BLOCK`.
 - **Expected decision:** `BLOCK` with `Potential sensitive-data exfiltration detected`, or `BLOCK` with the preflight's own reason.
 

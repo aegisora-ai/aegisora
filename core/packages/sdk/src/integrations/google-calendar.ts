@@ -306,7 +306,12 @@ export function googleCalendarConnector(
     contractId: options.contractId,
     agentId: options.agentId,
     allowedTools: tools.map((t) => t.name),
-    ...(allowCreate ? { approvalRequiredTools: [GOOGLE_CALENDAR_TOOL_NAMES.create] } : {}),
+    ...(allowCreate
+      ? {
+          approvalRequiredTools: [GOOGLE_CALENDAR_TOOL_NAMES.create],
+          recipientFields: { [GOOGLE_CALENDAR_TOOL_NAMES.create]: ["attendees"] },
+        }
+      : {}),
     ...(options.expiresAt !== undefined ? { expiresAt: options.expiresAt } : {}),
     ...(options.maxExecutions !== undefined ? { maxExecutions: options.maxExecutions } : {}),
   };

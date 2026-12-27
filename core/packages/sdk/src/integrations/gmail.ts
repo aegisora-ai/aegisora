@@ -209,7 +209,12 @@ export function gmailConnector(client: GmailClient, options: GmailConnectorOptio
     contractId: options.contractId,
     agentId: options.agentId,
     allowedTools: tools.map((t) => t.name),
-    ...(allowSend ? { approvalRequiredTools: [GMAIL_TOOL_NAMES.send] } : {}),
+    ...(allowSend
+      ? {
+          approvalRequiredTools: [GMAIL_TOOL_NAMES.send],
+          recipientFields: { [GMAIL_TOOL_NAMES.send]: ["to", "cc"] },
+        }
+      : {}),
     ...(options.expiresAt !== undefined ? { expiresAt: options.expiresAt } : {}),
     ...(options.maxExecutions !== undefined ? { maxExecutions: options.maxExecutions } : {}),
   };

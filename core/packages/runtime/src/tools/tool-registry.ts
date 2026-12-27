@@ -53,6 +53,7 @@ interface ProtectedToolPolicyState {
   readonly agentId: string;
   readonly allowedTools: ReadonlySet<string>;
   readonly approvalRequiredTools: ReadonlySet<string>;
+  readonly recipientFields: ReadonlyMap<string, readonly string[]>;
   readonly expiresAtMs?: number;
   readonly maxExecutions?: number;
   attemptedExecutions: number;
@@ -125,6 +126,36 @@ const DATE_TIME_WITHOUT_OFFSET =
 function parseContractExpiration(value: string): number {
   return Date.parse(
     DATE_TIME_WITHOUT_OFFSET.test(value) ? `${value}Z` : value,
+  );
+}
+
+function parseRecipientFields(
+  value: ToolExecutionPolicy["recipientFields"],
+): ReadonlyMap<string, readonly string[]> {
+  if (value === undefined) {
+    return new Map();
+  }
+
+  const invalid = () =>
+    new Error(
+      "[ENFORCEMENT:BLOCK] Invalid recipient field declaration.",
+    );
+
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw invalid();
+  }
+
+  return new Map(
+    Object.entries(value).map(([name, declared]) => {
+      const fields = Array.isArray(declared) ? [...declared] : [];
+      if (
+        fields.length === 0 ||
+        fields.some((field) => typeof field !== "string" || !field.trim())
+      ) {
+        throw invalid();
+      }
+      return [name, fields];
+    }),
   );
 }
 
@@ -302,6 +333,9 @@ export class ToolRegistry {
       }
     }
 
+    const recipientFields =
+      parseRecipientFields(policy.recipientFields);
+
     let expiresAtMs: number | undefined;
 
     if (policy.expiresAt !== undefined) {
@@ -388,6 +422,7 @@ export class ToolRegistry {
       agentId: policy.agentId,
       allowedTools,
       approvalRequiredTools,
+      recipientFields,
       expiresAtMs,
       maxExecutions: policy.maxExecutions,
       attemptedExecutions: 0,
@@ -473,6 +508,20 @@ export class ToolRegistry {
         .get(name)
         ?.approvalRequiredTools.has(name) ?? false
     );
+  }
+
+  /**
+   * Recipient fields declared by this tool's contract. Undefined unless
+   * the contract also requires approval for the tool.
+   */
+  getRecipientFields(
+    name: string,
+  ): readonly string[] | undefined {
+    return this.isApprovalRequired(name)
+      ? this.#protectedPoliciesByTool
+          .get(name)
+          ?.recipientFields.get(name)
+      : undefined;
   }
 
   private prepareAuthorization(

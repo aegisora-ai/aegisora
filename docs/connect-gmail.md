@@ -32,7 +32,7 @@ const tools = client.protectTools(
 
 ## Approvals
 
-`gmail.send_message` always escalates. After a human approves the pending request, resume it with the same input:
+`gmail.send_message` never runs without approval. After a human approves the pending request, resume it with the same input:
 
 ```ts
 const [pending] = client.approvals.listPending(); // pending.preview shows what would be sent
@@ -41,6 +41,9 @@ await sendTool.execute(sameInput, { approvalId: pending.approvalId });
 ```
 
 An approval is single-use and bound to the agent, the action and the exact input. Replaying it, or changing the recipient, subject or body, is blocked and does not consume the approval. The approver must use a different identity string than the agent.
+
+The security guard runs before the approval is created and can still block a message, in which case there is nothing to approve. The addresses in `to` and `cc` do not count as exfiltration, so "please send the agenda" escalates. An email address in the subject or body together with a word such as `send` or `share` is still blocked, because the approval preview clips long text and a reviewer might not see it. Credentials, sensitive data, prompt injection and the other guard checks still block wherever they appear, including in the recipients.
+
 ## Limits
 
 - The connector itself contains no Gmail API or OAuth code. `createGmailRestClient()` is an optional REST adapter (see `connect-gmail-rest.md`); OAuth token acquisition is yours.

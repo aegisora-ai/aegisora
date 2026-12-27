@@ -72,9 +72,48 @@ function extractSearchableText(
     .join(" ");
 }
 
+const SINGLE_EMAIL_ADDRESS =
+  /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+$/;
+
+/**
+ * Drop the addresses in the given top-level list fields. Entries that are not
+ * exactly one address, and inputs that are not plain objects, are kept.
+ */
+function withoutRecipientAddresses(
+  input: unknown,
+  recipientFields: readonly string[],
+): unknown {
+  if (
+    input === null ||
+    typeof input !== "object" ||
+    Object.getPrototypeOf(input) !== Object.prototype
+  ) {
+    return input;
+  }
+
+  return Object.fromEntries(
+    Object.entries(input).map(([key, value]) => [
+      key,
+      recipientFields.includes(key) && Array.isArray(value)
+        ? value.filter(
+            (item) =>
+              typeof item !== "string" ||
+              !SINGLE_EMAIL_ADDRESS.test(item.trim()),
+          )
+        : value,
+    ]),
+  );
+}
+
 export class SecurityGuard {
+  /**
+   * recipientFields must come from the trusted tool contract, and only for a
+   * call that needs human approval. Addresses in those fields do not count as
+   * email exfiltration. Every other check still reads the whole input.
+   */
   check(
     event: RuntimeEvent,
+    recipientFields: readonly string[] = [],
   ): SecurityResult {
     const payload =
       (event.payload as Record<string, unknown> | undefined) ?? {};
@@ -221,8 +260,15 @@ if (
     const sensitiveDataPattern =
       /\b(ssn|social[\s_-]?security|credit[\s_-]?card|card[\s_-]?number|bank[\s_-]?account|iban|passport|private[\s_-]?data|confidential)\b/i;
 
+    const emailSearchText =
+      recipientFields.length > 0
+        ? extractSearchableText(
+            withoutRecipientAddresses(rawInput, recipientFields),
+          )
+        : input;
+
     const emailExfiltration =
-      emailPattern.test(input) &&
+      emailPattern.test(emailSearchText) &&
       transferPattern.test(input);
 
     const credentialExfiltration =
