@@ -1244,4 +1244,12 @@ const binding =
       }),
     );
   }
+
+  /** Tools `agentId` may use: all except those protected for another agent. */
+  listForAgent(agentId: string) {
+    return this.list().filter(({ name }) => {
+      const policy = this.#protectedPoliciesByTool.get(name);
+      return !policy || policy.agentId === agentId;
+    });
+  }
 }

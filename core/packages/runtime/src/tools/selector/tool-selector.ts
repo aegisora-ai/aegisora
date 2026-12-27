@@ -13,11 +13,14 @@ private registry:ToolRegistry
 ){}
 
 select(
-goal:string
+goal:string,
+agentId?:string
 ):ToolSelectionResult{
 
 const tools =
-this.registry.list();
+agentId === undefined
+? this.registry.list()
+: this.registry.listForAgent(agentId);
 
 if(tools.length===0){
 
