@@ -95,10 +95,14 @@ class SlidingWindowRateLimiter:
 
         hits = self._hits.get(key)
         if hits is None:
+            if self._max_tracked_keys <= 0:
+                return False
+            if len(self._hits) >= self._max_tracked_keys:
+                self._prune_expired(cutoff)
+            if len(self._hits) >= self._max_tracked_keys:
+                return False
             hits = deque()
             self._hits[key] = hits
-        else:
-            self._hits.move_to_end(key)
 
         while hits and hits[0] <= cutoff:
             hits.popleft()
@@ -107,10 +111,17 @@ class SlidingWindowRateLimiter:
             return False
 
         hits.append(now)
-        while len(self._hits) > self._max_tracked_keys:
-            self._hits.popitem(last=False)
-
+        # Keep OrderedDict ordered by last accepted hit so pruning stops at the first live key.
+        self._hits.move_to_end(key)
         return True
+
+    def _prune_expired(self, cutoff: float) -> None:
+        while self._hits:
+            oldest_key = next(iter(self._hits))
+            oldest_hits = self._hits[oldest_key]
+            if oldest_hits and oldest_hits[-1] > cutoff:
+                break
+            del self._hits[oldest_key]
 
 
 @dataclass(frozen=True)
@@ -337,19 +348,8 @@ class InterceptorEngine:
         assert tool is not None
         assert action is not None
 
-        rate_limit_reason = self._rate_limit_reason(tenant_id)
-
-        if rate_limit_reason is not None:
-
-            return self._block(
-                tenant_id=tenant_id,
-                tool=tool,
-                action=action,
-                request_id=request_id,
-                reason=rate_limit_reason,
-                correlation_id=correlation_id,
-            )
-
+        # Check policy before rate limiting so unknown tenants cannot exhaust tracked slots.
+        # shortcut: un-rate-limited lookup; add a global bucket if policy_store becomes remote.
         policy = self.policy_store.get_tenant_policy(
             tenant_id
         )
@@ -362,6 +362,19 @@ class InterceptorEngine:
                 action=action,
                 request_id=request_id,
                 reason="Tenant is not registered in the policy store.",
+                correlation_id=correlation_id,
+            )
+
+        rate_limit_reason = self._rate_limit_reason(tenant_id)
+
+        if rate_limit_reason is not None:
+
+            return self._block(
+                tenant_id=tenant_id,
+                tool=tool,
+                action=action,
+                request_id=request_id,
+                reason=rate_limit_reason,
                 correlation_id=correlation_id,
             )
 
