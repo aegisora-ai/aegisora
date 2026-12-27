@@ -24,6 +24,6 @@ The worker processes at most 500 valid, consented requests per run. GitHub enfor
 
 1. Add the `AEGISORA_ORG_INVITE_TOKEN` repository secret.
 2. Review and merge the workflow and issue-form changes into the default branch.
-3. Open `Actions -> Aegisora Community Join Invitations` and run `workflow_dispatch` once to verify configuration.
+3. After merging into main, check Actions -> Aegisora Community Join Invitations after the first scheduled run. This workflow uses daily scheduling and does not expose manual dispatch.
 
 Invitations are created only after the user submits the form and explicitly checks the consent box. The invitee must accept the GitHub invitation; it is not an automatic membership transfer.
