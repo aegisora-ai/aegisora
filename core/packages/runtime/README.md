@@ -18,6 +18,20 @@ identical retry and reject conflicting usage. The Supabase writer verifies a
 duplicate against the stored row before acknowledging it. Insert-only clients
 continue to report an error when a duplicate cannot be verified.
 
+When usage recording fails after a provider has answered,
+`ProviderExecutionGateway.generate()` still returns the response and the
+evidence records the execution as succeeded. The failure is stored in the
+evidence metadata as `executionFinalization.usageRecording`, with
+`status: "failed"`, the error name and the token counts, unless a count is not
+a finite number. The gateway does not retry. To retry, call
+`gateway.getEnterpriseUsageBridge().record()` with the IDs from that evidence
+record, the provider and model from `executionFinalization`, `outcome: "executed"`
+and the token counts. A retried event is dated at the retry unless the first
+attempt was stored. Usage that failed validation is rejected again.
+
+Until it is retried, that usage is missing from the ledger and from any quota
+computed from it. Monitor the evidence for this field.
+
 ## Install
 
 ```bash
