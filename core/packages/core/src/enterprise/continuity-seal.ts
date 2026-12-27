@@ -146,10 +146,12 @@ function canonicalize(
           a.localeCompare(b),
       )
     ) {
-      normalized[key] =
-        canonicalize(
-          record[key],
-        );
+      Object.defineProperty(normalized, key, {
+        value: canonicalize(record[key]),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
     }
 
     return normalized;

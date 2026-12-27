@@ -108,7 +108,11 @@ export class InMemoryPolicyRegistry
     input: CreatePolicyInput,
   ): PolicyDefinition {
 
-    if (this.policies.has(input.id)) {
+    if (
+      this.policies.has(
+        `${input.workspaceId}:${input.id}`,
+      )
+    ) {
       throw new Error(
         `Policy already exists: ${input.id}`,
       );

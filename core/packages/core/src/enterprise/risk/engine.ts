@@ -85,15 +85,16 @@ export class DeterministicRiskEngine
     }
 
     if (
-      typeof request.historyRiskScore ===
-      "number"
+      Number.isFinite(
+        request.historyRiskScore,
+      )
     ) {
       score += Math.round(
         Math.max(
           0,
           Math.min(
             20,
-            request.historyRiskScore / 10,
+            (request.historyRiskScore as number) / 10,
           ),
         ),
       );
