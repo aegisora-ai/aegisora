@@ -90,6 +90,7 @@ test("destructive action is detected across common name formats", () => {
   for (const action of [
     "delete_user",
     "deleteUser",
+    "XMLDelete",
     "drop_table",
     "purge_all",
   ]) {
