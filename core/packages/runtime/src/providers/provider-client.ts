@@ -2,16 +2,21 @@ import { ProviderError } from "../errors/provider-error";
 
 /**
  * Config (read on every call):
- *   AEGISORA_PROVIDER_TIMEOUT_MS  request timeout in ms (default 30000)
+ *   AEGISORA_PROVIDER_TIMEOUT_MS  request timeout in ms (default 30000,
+ *                                 capped at MAX_PROVIDER_TIMEOUT_MS)
  */
 export const DEFAULT_PROVIDER_TIMEOUT_MS = 30_000;
+
+// Node timers take a signed 32-bit delay. A larger value fires after 1ms,
+// which would abort every request immediately instead of waiting longer.
+export const MAX_PROVIDER_TIMEOUT_MS = 2_147_483_647;
 
 function readTimeoutMs(): number {
   const raw = process.env.AEGISORA_PROVIDER_TIMEOUT_MS;
   if (raw === undefined || raw.trim() === "") return DEFAULT_PROVIDER_TIMEOUT_MS;
   const value = Number(raw);
   return Number.isInteger(value) && value > 0
-    ? value
+    ? Math.min(value, MAX_PROVIDER_TIMEOUT_MS)
     : DEFAULT_PROVIDER_TIMEOUT_MS;
 }
 
@@ -22,8 +27,9 @@ export class ProviderClient {
     url: string,
     body: unknown,
     headers: Record<string, string>,
-    timeoutMs: number = readTimeoutMs(),
+    requestedTimeoutMs: number = readTimeoutMs(),
   ): Promise<T> {
+    const timeoutMs = Math.min(requestedTimeoutMs, MAX_PROVIDER_TIMEOUT_MS);
     const signal = AbortSignal.timeout(timeoutMs);
 
     try {
