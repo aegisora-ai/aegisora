@@ -8,6 +8,7 @@ export interface OpenAIChatCompletionResponse {
 
 export interface AnthropicMessagesResponse {
   content?: Array<{
+    type: string;
     text?: string;
   }>;
 }
@@ -16,6 +17,7 @@ export interface GeminiGenerateContentResponse {
   candidates?: Array<{
     content?: {
       parts?: Array<{
+        thought?: boolean;
         text?: string;
       }>;
     };

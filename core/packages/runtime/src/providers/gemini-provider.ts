@@ -61,10 +61,12 @@ export class GeminiProvider extends BaseProvider {
         {},
       );
 
-    return this.buildResponse(
-      this.name,
-      request.model,
-      result.candidates?.[0]?.content?.parts?.[0]?.text ?? "",
-    );
+    const parts = result.candidates?.[0]?.content?.parts ?? [];
+    const output = parts
+      .filter((part) => typeof part?.text === "string" && !part.thought)
+      .map((part) => part.text)
+      .join("");
+
+    return this.buildResponse(this.name, request.model, output);
   }
 }
