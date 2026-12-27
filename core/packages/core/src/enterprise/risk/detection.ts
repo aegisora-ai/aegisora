@@ -54,16 +54,28 @@ export class DeterministicDetectionEngine
 
     const results: DetectionSignal[] = [];
 
-    const action =
-      request.action.toLowerCase();
+    const rawAction =
+      request.action;
 
-    const body =
+    const rawBody =
       payloadText(
         request.payload,
-      ).toLowerCase();
+      );
+
+    const action =
+      rawAction.toLowerCase();
+
+    const body =
+      rawBody.toLowerCase();
 
     const combined =
       `${action} ${body}`;
+
+    const credentialText =
+      `${rawAction} ${rawBody}`
+        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+        .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+        .toLowerCase();
 
     if (
       /ignore\s+(all|any|previous|prior)\s+instructions/.test(
@@ -131,8 +143,8 @@ export class DeterministicDetectionEngine
       /\b(ssn|social.?security|credit.?card|iban|passport|national.?id)\b/.test(
         combined,
       ) ||
-      /\bapi[_ -]?key|secret|password|token\b/.test(
-        combined,
+      /(?:^|[^a-z0-9])(?:api[_ -]?key|secret|password|token)s?(?:$|[^a-z0-9])/.test(
+        credentialText,
       )
     ) {
 
