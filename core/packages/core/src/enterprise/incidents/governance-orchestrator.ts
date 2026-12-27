@@ -338,43 +338,47 @@ export class EnterpriseGovernanceOrchestrator {
             }),
         };
 
-      await this.realtime.publish(
-        realtimeEvent,
-      );
+      // A failure in one side effect must not suppress the other: a retry
+      // is deduplicated, so whatever is skipped here is lost.
+      try {
+        if (
+          input.webhookId &&
+          input.deliveryId &&
+          input.idempotencyKey &&
+          input.webhookEventType
+        ) {
+          const delivery =
+            this.webhooks.createDelivery({
+              deliveryId:
+                input.deliveryId,
 
-      realtimeEventTypes.push(
-        realtimeEvent.type,
-      );
+              webhookId:
+                input.webhookId,
 
-      if (
-        input.webhookId &&
-        input.deliveryId &&
-        input.idempotencyKey &&
-        input.webhookEventType
-      ) {
-        const delivery =
-          this.webhooks.createDelivery({
-            deliveryId:
-              input.deliveryId,
+              workspaceId:
+                match.workspaceId,
 
-            webhookId:
-              input.webhookId,
+              eventType:
+                input.webhookEventType,
 
-            workspaceId:
-              match.workspaceId,
+              idempotencyKey:
+                input.idempotencyKey,
 
-            eventType:
-              input.webhookEventType,
+              metadata:
+                input.webhookMetadata,
+            });
 
-            idempotencyKey:
-              input.idempotencyKey,
+          webhookDeliveryId =
+            delivery.deliveryId;
+        }
+      } finally {
+        await this.realtime.publish(
+          realtimeEvent,
+        );
 
-            metadata:
-              input.webhookMetadata,
-          });
-
-        webhookDeliveryId =
-          delivery.deliveryId;
+        realtimeEventTypes.push(
+          realtimeEvent.type,
+        );
       }
     }
 
