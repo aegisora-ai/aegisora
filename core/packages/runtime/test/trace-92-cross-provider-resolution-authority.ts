@@ -627,21 +627,21 @@ async function main() {
    * Provider-specific default authority:
    *
    * OpenAI    -> gpt-4.1-mini
-   * Anthropic -> claude-3-5-sonnet
+   * Anthropic -> claude-sonnet-4-6
    *
    * The default model is resolved from the selected provider,
    * never from caller-controlled metadata.
    */
   assert.equal(
     anthropic.lastRequest?.model,
-    "claude-3-5-sonnet",
+    "claude-sonnet-4-6",
     "Anthropic must receive its configured provider-specific default model"
   );
 
 
   assert.equal(
     anthropic.lastContext?.metadata?.model,
-    "claude-3-5-sonnet",
+    "claude-sonnet-4-6",
     "Anthropic runtime must preserve its configured provider-specific default model"
   );
 
@@ -821,7 +821,7 @@ async function main() {
    * Provider-specific execution boundary:
    *
    * OpenAI    -> gpt-4.1-mini
-   * Anthropic -> claude-3-5-sonnet
+   * Anthropic -> claude-sonnet-4-6
    *
    * A provider must never inherit another provider's
    * configured default model.
@@ -830,7 +830,7 @@ async function main() {
     anthropic.models,
     [
       anthropicCanonical,
-      "claude-3-5-sonnet",
+      "claude-sonnet-4-6",
     ],
     "Anthropic provider boundary must preserve its provider-specific default"
   );
@@ -1130,7 +1130,7 @@ async function main() {
    * Provider-specific execution boundary:
    *
    * OpenAI    -> gpt-4.1-mini
-   * Anthropic -> claude-3-5-sonnet
+   * Anthropic -> claude-sonnet-4-6
    *
    * A provider must never inherit another provider's
    * configured default model.
@@ -1139,7 +1139,7 @@ async function main() {
     anthropic.models,
     [
       anthropicCanonical,
-      "claude-3-5-sonnet",
+      "claude-sonnet-4-6",
     ],
     "Anthropic provider boundary must preserve its provider-specific default"
   );
