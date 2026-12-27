@@ -1,3 +1,7 @@
+import type {
+ProviderName
+} from "../../providers";
+
 import {
 AgentMemory
 } from "../../memory";
@@ -12,6 +16,10 @@ name:string;
 description?:string;
 
 metadata?:Record<string,unknown>;
+
+provider?:ProviderName;
+
+model?:string;
 
 }
 
@@ -35,6 +43,10 @@ export class Agent {
 
 readonly name:string;
 
+readonly provider?:ProviderName;
+
+readonly model?:string;
+
 
 private state:AgentState;
 
@@ -56,6 +68,12 @@ private memory:AgentMemory;
 
     this.name =
       config.name;
+
+    this.provider =
+      config.provider;
+
+    this.model =
+      config.model;
 
     this.state = {
       status:"idle"

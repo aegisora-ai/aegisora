@@ -42,6 +42,7 @@ import { createApprovalController } from "../../approval/approval-controller";
 import type { RuntimeApprovalController } from "../../approval/approval-controller";
 import type { ApproverVerifier } from "../../approval/approver-auth";
 import { ProviderExecutionGateway } from "../../providers";
+import type { ProviderName } from "../../providers";
 import { CollaborationManager } from "../../collaboration";
 
 import {
@@ -235,13 +236,17 @@ export class AgentRuntime {
   }
 
   create(id: string, config?: unknown) {
+    const options =
+      config && typeof config === "object"
+        ? (config as Record<string, unknown>)
+        : undefined;
+
     const agent = new Agent({
       id,
       name: id,
-      metadata:
-        config && typeof config === "object"
-          ? (config as Record<string, unknown>)
-          : undefined,
+      metadata: options,
+      provider: options?.provider as ProviderName | undefined,
+      model: options?.model as string | undefined,
     });
     this.context.lifecycle.create(agent);
 
