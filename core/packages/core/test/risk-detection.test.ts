@@ -85,6 +85,58 @@ test("destructive action is detected", () => {
   );
 });
 
+test("destructive action is detected across common name formats", () => {
+
+  for (const action of [
+    "delete_user",
+    "deleteUser",
+    "XMLDelete",
+    "drop_table",
+    "purge_all",
+    "truncateRecords",
+    "destroy-cache",
+  ]) {
+
+    const signals =
+      detector.detect({
+        workspaceId: ws("workspace-a"),
+        agentId: "agent-a",
+        action,
+        declaredTool: true,
+      });
+
+    assert.equal(
+      signals.some(
+        (x) =>
+          x.type ===
+          "destructive_action",
+      ),
+      true,
+      `${action} should be detected`,
+    );
+  }
+});
+
+test("destructive action matching does not match inside ordinary words", () => {
+
+  const signals =
+    detector.detect({
+      workspaceId: ws("workspace-a"),
+      agentId: "agent-a",
+      action: "dropdown.open",
+      declaredTool: true,
+    });
+
+  assert.equal(
+    signals.some(
+      (x) =>
+        x.type ===
+        "destructive_action",
+    ),
+    false,
+  );
+});
+
 test("undeclared tool is detected", () => {
 
   const signals =
