@@ -3,6 +3,8 @@
  *
  * Default lightweight storage for
  * development, testing and runtime integration.
+ * Records are copied on the way in and out, so
+ * they only change through `save()`.
  */
 
 import type {
@@ -19,6 +21,9 @@ export class MemoryStore implements StorageAdapter {
     record: T,
   ): Promise<T> {
 
+    const stored =
+      structuredClone(record);
+
     const existing =
       this.records.find(
         (item) => item.id === record.id,
@@ -30,13 +35,13 @@ export class MemoryStore implements StorageAdapter {
         this.records.map(
           (item) =>
             item.id === record.id
-              ? record
+              ? stored
               : item,
         );
 
     } else {
 
-      this.records.push(record);
+      this.records.push(stored);
     }
 
     return record;
@@ -77,13 +82,17 @@ export class MemoryStore implements StorageAdapter {
         },
       );
 
-    return (result as T) ?? null;
+    return result
+      ? (structuredClone(result) as T)
+      : null;
   }
 
   async list<T extends StorageRecord>():
     Promise<T[]> {
 
-    return [...this.records] as T[];
+    return structuredClone(
+      this.records,
+    ) as T[];
   }
 
   async delete(

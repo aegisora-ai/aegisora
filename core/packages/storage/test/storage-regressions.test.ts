@@ -28,7 +28,7 @@ async function testMemoryStoreFindRequiresQueriedFields(): Promise<void> {
   await store.save(agentOnly);
 
   assert.equal(await store.find({ requestId: "req-missing" }), null);
-  assert.equal(await store.find({ agentId: "agent-1" }), agentOnly);
+  assert.deepEqual(await store.find({ agentId: "agent-1" }), agentOnly);
   assert.equal(await store.find({ agentId: "agent-2" }), null);
 
   const withoutAgent = {
@@ -40,7 +40,54 @@ async function testMemoryStoreFindRequiresQueriedFields(): Promise<void> {
 
   await store.save(withoutAgent);
   assert.equal(await store.find({ agentId: "agent-missing" }), null);
-  assert.equal(await store.find({ requestId: "req-1" }), withoutAgent);
+  assert.deepEqual(await store.find({ requestId: "req-1" }), withoutAgent);
+}
+
+async function verifyRecordsOnlyChangeThroughSave(storage: StorageAdapter): Promise<void> {
+  const agents = new AgentRepository(storage);
+  const now = new Date();
+  const agent: AgentStorageRecord = {
+    id: "rec-1",
+    agentId: "agent-1",
+    name: "original",
+    metadata: { nested: { env: "prod" } },
+    createdAt: now,
+    updatedAt: now,
+  };
+  const expected = structuredClone(agent);
+
+  // The object passed to save(), on both the insert and the update path.
+  await agents.create(agent);
+  agent.name = "changed after create";
+  assert.deepEqual(await agents.get("agent-1"), expected);
+
+  const update = structuredClone(expected);
+  await storage.save(update);
+  (update.metadata!.nested as { env: string }).env = "changed after save";
+  assert.deepEqual(await agents.get("agent-1"), expected);
+
+  // Objects returned by find() and list().
+  const found = await storage.find<AgentStorageRecord>({ id: "rec-1" });
+  found!.agentId = "";
+  found!.createdAt.setTime(0);
+  assert.deepEqual(await agents.list(), [expected]);
+
+  const [listed] = await storage.list<AgentStorageRecord>();
+  (listed!.metadata!.nested as { env: string }).env = "changed after list";
+  assert.deepEqual(await agents.get("agent-1"), expected);
+}
+
+async function testRecordsOnlyChangeThroughSave(): Promise<void> {
+  await verifyRecordsOnlyChangeThroughSave(new MemoryStore());
+
+  const dir = await mkdtemp(join(tmpdir(), "aegisora-storage-isolation-"));
+  try {
+    await verifyRecordsOnlyChangeThroughSave(
+      new FileStore(join(dir, "records.json")),
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 async function testFileStoreFindAndConcurrentWrites(): Promise<void> {
@@ -574,6 +621,7 @@ async function testSharedStorageEntityIsolationAndCollisions(): Promise<void> {
 
 async function main(): Promise<void> {
   await testMemoryStoreFindRequiresQueriedFields();
+  await testRecordsOnlyChangeThroughSave();
   await testFileStoreFindAndConcurrentWrites();
   await testFileStoreSharedPath();
   testEntityTypePredicates();
