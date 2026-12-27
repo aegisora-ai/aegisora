@@ -10,7 +10,7 @@ from __future__ import annotations
 import functools
 import inspect
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, TypeVar
+from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple, TypeVar
 
 import httpx
 
@@ -68,6 +68,40 @@ def _parse_decision(raw: Any) -> Decision:
         request_id=raw.get("request_id"),
         raw=raw,
     )
+
+
+def _is_receiver(value: Any, wrapper: Callable[..., Any]) -> bool:
+    """True when value is the instance or class that wrapper is a method of."""
+    owner = value if isinstance(value, type) else type(value)
+    for cls in owner.__mro__:
+        for member in vars(cls).values():
+            if isinstance(member, classmethod):
+                member = member.__func__
+            # Follow decorators applied on top of protect().
+            while inspect.isfunction(member):
+                if member is wrapper:
+                    return True
+                member = getattr(member, "__wrapped__", None)
+    return False
+
+
+def _tool_arguments(
+    signature: inspect.Signature,
+    wrapper: Callable[..., Any],
+    args: Tuple[Any, ...],
+    kwargs: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """Name the call arguments, leaving out the receiver of a method."""
+    bound = signature.bind(*args, **kwargs)
+    bound.apply_defaults()
+    arguments = dict(bound.arguments)
+    if args and _is_receiver(args[0], wrapper):
+        first = next(iter(signature.parameters.values()))
+        if first.kind is inspect.Parameter.VAR_POSITIONAL:
+            arguments[first.name] = args[1:]
+        else:
+            del arguments[first.name]
+    return arguments
 
 
 class AegisoraClient:
@@ -128,9 +162,8 @@ class AegisoraClient:
 
             @functools.wraps(fn)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
-                bound = signature.bind(*args, **kwargs)
-                bound.apply_defaults()
-                decision = self.intercept(tool, action, dict(bound.arguments))
+                arguments = _tool_arguments(signature, wrapper, args, kwargs)
+                decision = self.intercept(tool, action, arguments)
                 if not decision.allowed:
                     raise ToolCallDenied(decision)
                 return fn(*args, **kwargs)
@@ -208,9 +241,8 @@ class AsyncAegisoraClient:
 
             @functools.wraps(fn)
             async def wrapper(*args: Any, **kwargs: Any) -> _ToolResult:
-                bound = signature.bind(*args, **kwargs)
-                bound.apply_defaults()
-                decision = await self.intercept(tool, action, dict(bound.arguments))
+                arguments = _tool_arguments(signature, wrapper, args, kwargs)
+                decision = await self.intercept(tool, action, arguments)
                 if not decision.allowed:
                     raise ToolCallDenied(decision)
                 return await fn(*args, **kwargs)

@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import inspect
 import json
 
@@ -179,14 +180,18 @@ def test_async_tool_only_runs_after_allow(status, body, error):
     asyncio.run(run())
 
 
-def test_protect_sends_default_arguments():
-    sent = []
 
+def recording_handler(sent):
     def handler(request):
         sent.append(json.loads(request.content)["arguments"])
         return httpx.Response(200, json=decision_body("ALLOW", True))
 
-    client = make_client(handler)
+    return handler
+
+
+def test_protect_sends_default_arguments():
+    sent = []
+    client = make_client(recording_handler(sent))
 
     @client.protect("search")
     def search(query, limit=1000, *, safe=True):
@@ -204,11 +209,7 @@ def test_async_protect_sends_default_arguments():
     async def run():
         sent = []
 
-        def handler(request):
-            sent.append(json.loads(request.content)["arguments"])
-            return httpx.Response(200, json=decision_body("ALLOW", True))
-
-        transport = httpx.MockTransport(handler)
+        transport = httpx.MockTransport(recording_handler(sent))
         async with AsyncAegisoraClient("tenant-demo", transport=transport) as client:
 
             @client.protect("search")
@@ -217,5 +218,122 @@ def test_async_protect_sends_default_arguments():
 
             assert await search("a") == ("a", 1000)
         assert sent == [{"query": "a", "limit": 1000}]
+
+    asyncio.run(run())
+
+
+def passthrough(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def test_protected_methods_do_not_send_the_receiver():
+    sent = []
+    client = make_client(recording_handler(sent))
+
+    class Base:
+        @client.protect("search")
+        def lookup(self, query):
+            return self, query
+
+        @classmethod
+        @client.protect("search")
+        def build(cls, query):
+            return cls, query
+
+        @client.protect("search")
+        def variadic(*args):
+            return args
+
+        alias = lookup
+
+        @passthrough
+        @client.protect("search")
+        def decorated(self, query):
+            return self, query
+
+    class Child(Base):
+        def lookup(self, query):
+            return super().lookup(query)
+
+    base, child = Base(), Child()
+
+    assert base.lookup("a") == (base, "a")
+    assert child.lookup(query="b") == (child, "b")
+    assert Base.lookup(base, "c") == (base, "c")
+    assert Child.build("d") == (Child, "d")
+    assert base.variadic("e") == (base, "e")
+    assert base.alias("f") == (base, "f")
+    assert base.decorated("g") == (base, "g")
+    assert sent == [
+        {"query": "a"},
+        {"query": "b"},
+        {"query": "c"},
+        {"query": "d"},
+        {"args": ["e"]},
+        {"query": "f"},
+        {"query": "g"},
+    ]
+
+
+def test_ordinary_first_arguments_are_still_sent():
+    sent = []
+    client = make_client(recording_handler(sent))
+
+    @client.protect("search")
+    def function(self, query):
+        return self, query
+
+    class Tools:
+        @staticmethod
+        @client.protect("search")
+        def static(target, query):
+            return target, query
+
+    assert function("not a receiver", "a") == ("not a receiver", "a")
+    assert Tools.static("target", "b") == ("target", "b")
+    assert sent == [
+        {"self": "not a receiver", "query": "a"},
+        {"target": "target", "query": "b"},
+    ]
+
+    # An owner passed to a static method is an argument, not a receiver.
+    with pytest.raises(AegisoraError):
+        Tools.static(Tools(), "c")
+    assert len(sent) == 2
+
+
+def test_blocked_method_does_not_run():
+    client = make_client(lambda r: httpx.Response(200, json=decision_body("BLOCK", False)))
+    calls = []
+
+    class Tools:
+        @client.protect("search")
+        def lookup(self, query):
+            calls.append(query)
+
+    with pytest.raises(ToolCallDenied):
+        Tools().lookup("cats")
+    assert calls == []
+
+
+def test_async_protected_method_does_not_send_the_receiver():
+    async def run():
+        sent = []
+        transport = httpx.MockTransport(recording_handler(sent))
+        async with AsyncAegisoraClient("tenant-demo", transport=transport) as client:
+
+            class Tools:
+                @client.protect("search")
+                async def lookup(self, query):
+                    return self, query
+
+            tools = Tools()
+            assert inspect.iscoroutinefunction(tools.lookup)
+            assert await tools.lookup("cats") == (tools, "cats")
+        assert sent == [{"query": "cats"}]
 
     asyncio.run(run())
