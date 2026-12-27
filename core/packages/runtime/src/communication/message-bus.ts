@@ -106,6 +106,10 @@ export class MessageBus {
    *
    * Both sender and recipient MUST be
    * canonical registered runtime identities.
+   *
+   * A failing handler does not stop delivery to the others.
+   * After delivery, one failure is rethrown unchanged and
+   * several are thrown as an AggregateError.
    */
   async send(
     message: AgentMessage,
@@ -170,6 +174,8 @@ export class MessageBus {
     const snapshotHandlers =
       [...bucket.handlers];
 
+    const failures: unknown[] = [];
+
     for (const handler of snapshotHandlers) {
       if (this.registry.getById(message.to) !== recipient) {
         if (this.handlers.get(message.to)?.registration === recipient) {
@@ -186,7 +192,22 @@ export class MessageBus {
         createdAt: new Date(createdAtMs),
       };
 
-      await handler(isolatedMessage);
+      try {
+        await handler(isolatedMessage);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+
+    if (failures.length === 1) {
+      throw failures[0];
+    }
+
+    if (failures.length > 1) {
+      throw new AggregateError(
+        failures,
+        `${failures.length} message handlers failed.`,
+      );
     }
   }
 
