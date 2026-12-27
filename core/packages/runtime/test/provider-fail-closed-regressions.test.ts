@@ -146,6 +146,74 @@ async function testClientTimeoutReadsEnv(): Promise<void> {
   delete process.env.AEGISORA_PROVIDER_TIMEOUT_MS;
 }
 
+async function testClientTimeoutAbove32BitLimitDoesNotAbortImmediately(): Promise<void> {
+  // Node timers fire after 1ms when the delay does not fit in a signed 32-bit
+  // integer, so an oversized timeout used to abort every request at once.
+  stubFetch((_url, init) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => resolve(new Response(JSON.stringify({ ok: true }))),
+        50,
+      );
+      init.signal?.addEventListener("abort", () => {
+        clearTimeout(timer);
+        reject(init.signal?.reason);
+      });
+    }),
+  );
+
+  process.env.AEGISORA_PROVIDER_TIMEOUT_MS = "3000000000";
+  try {
+    assert.deepEqual(
+      await new ProviderClient("openai").post("https://provider.invalid/v1", {}, {}),
+      { ok: true },
+    );
+  } finally {
+    delete process.env.AEGISORA_PROVIDER_TIMEOUT_MS;
+  }
+
+  assert.deepEqual(
+    await new ProviderClient("openai").post(
+      "https://provider.invalid/v1",
+      {},
+      {},
+      3_000_000_000,
+    ),
+    { ok: true },
+  );
+}
+
+async function testClientInvalidExplicitTimeoutUsesDefault(): Promise<void> {
+  // 0, negative and NaN fall back to the default timeout, the same as the env
+  // value; Infinity is capped. Before, 0 aborted at once and the others threw
+  // outside the try. The response is delayed so a 0ms timeout would abort it.
+  stubFetch((_url, init) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => resolve(new Response(JSON.stringify({ ok: true }))),
+        20,
+      );
+      init.signal?.addEventListener("abort", () => {
+        clearTimeout(timer);
+        reject(init.signal?.reason);
+      });
+    }),
+  );
+
+  for (const timeoutMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.deepEqual(
+      await new ProviderClient("openai").post(
+        "https://provider.invalid/v1",
+        {},
+        {},
+        timeoutMs,
+      ),
+      { ok: true },
+      `timeoutMs=${timeoutMs}`,
+    );
+  }
+}
+
 async function testClientErrorsDoNotEchoUrlOrKey(): Promise<void> {
   stubFetch(async (url) => {
     throw new TypeError(`fetch failed: ${url}`);
@@ -187,6 +255,8 @@ async function main(): Promise<void> {
     await testGatewayRecordsMissingKeyAsFailed();
     await testClientTimeoutThrowsProviderError();
     await testClientTimeoutReadsEnv();
+    await testClientTimeoutAbove32BitLimitDoesNotAbortImmediately();
+    await testClientInvalidExplicitTimeoutUsesDefault();
     await testClientErrorsDoNotEchoUrlOrKey();
   } finally {
     globalThis.fetch = realFetch;
