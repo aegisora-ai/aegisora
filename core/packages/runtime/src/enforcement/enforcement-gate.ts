@@ -109,6 +109,8 @@ private readonly approvals: ApprovalEngine;
 
   private enterpriseEntitlementBridge?: EnterpriseEntitlementRuntimeBridge;
 
+  private toolRegistry?: ToolRegistry;
+
   /**
    * Canonical 4.0-12C authority execution boundary.
    *
@@ -298,6 +300,7 @@ private authorityExecutionWorkspaceResolver?: (
   public configureToolRegistry(
     toolRegistry: ToolRegistry,
   ): void {
+    this.toolRegistry = toolRegistry;
     this.permissions.setToolRegistry(
       toolRegistry,
     );
@@ -969,9 +972,18 @@ private authorityExecutionWorkspaceResolver?: (
       );
     }
 
+    // Only for a call that cannot reach ALLOW without a human approval. The
+    // fields come from the registered contract, never from the request.
+    const recipientFields =
+      permission.action === "review" &&
+      request.resourceType === "tool"
+        ? this.toolRegistry?.getRecipientFields(request.tool)
+        : undefined;
+
     const securityResult =
       this.context.security.check(
         event,
+        recipientFields,
       );
 
     const securityDecision =
