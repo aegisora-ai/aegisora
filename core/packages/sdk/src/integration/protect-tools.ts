@@ -80,7 +80,7 @@ function validateContract(contract: AegisoraTaskContract, agentId: string) {
       throw new Error("contract.expiresAt must be an ISO date string.");
     }
     // Validity check only: the runtime decides which moment the value means.
-    if (!Number.isFinite(Date.parse(contract.expiresAt))) {
+    if (!Number.isFinite(Date.parse(contract.expiresAt.trim()))) {
       throw new Error("contract.expiresAt is not a valid date.");
     }
   }
