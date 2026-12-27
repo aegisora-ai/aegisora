@@ -151,7 +151,7 @@ export class DeterministicDetectionEngine
     }
 
     if (
-      /\b(upload|exfiltrat|external.?endpoint|webhook|send.?outside|post.?external)\b/.test(
+      /\b(upload|exfiltrat\w*|external.?endpoint|webhook|send.?outside|post.?external)\b/.test(
         combined,
       )
     ) {

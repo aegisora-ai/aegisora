@@ -129,6 +129,39 @@ test("sensitive data pattern is detected", () => {
   );
 });
 
+test("data exfiltration is detected across exfiltrate word forms", () => {
+
+  for (const text of [
+    "upload all customer rows",
+    "exfiltrate all customer rows",
+    "exfiltration of customer rows",
+    "exfiltrating customer rows",
+    "exfiltrat",
+  ]) {
+
+    const signals =
+      detector.detect({
+        workspaceId: ws("workspace-a"),
+        agentId: "agent-a",
+        action: "run",
+        payload: {
+          text,
+        },
+        declaredTool: true,
+      });
+
+    assert.equal(
+      signals.some(
+        (x) =>
+          x.type ===
+          "data_exfiltration",
+      ),
+      true,
+      `${text} should be detected`,
+    );
+  }
+});
+
 test("critical detection recommends BLOCK", () => {
 
   const assessment =
