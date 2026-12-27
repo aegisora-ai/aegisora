@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
+import fs, {
+  appendFileSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -12,7 +13,11 @@ import { tmpdir } from "node:os";
 
 import { join } from "node:path";
 
-import { FileApprovalStore } from "../src";
+import {
+  AgentRuntime,
+  ApprovalEngine,
+  FileApprovalStore,
+} from "../src";
 
 import type { ApprovalRecord } from "../src";
 
@@ -284,4 +289,334 @@ test("FileApprovalStore rejects approvalId mutation and invalid patches without 
     assert.equal(reloaded.getById("approval-1")?.agentId, "agent-1");
     assert.equal(lineCount(filePath), 1);
   });
+});
+
+function tornFile(
+  filePath: string,
+  complete: readonly ApprovalRecord[],
+  tail: string | Buffer,
+): Buffer {
+  const content = Buffer.concat([
+    Buffer.from(
+      complete
+        .map((record) => `${JSON.stringify(record)}\n`)
+        .join(""),
+      "utf8",
+    ),
+    Buffer.from(tail),
+  ]);
+
+  writeFileSync(filePath, content);
+  return content;
+}
+
+test("FileApprovalStore recovers from a last record cut at every byte offset", () => {
+  withTempDir((dir) => {
+    const filePath = join(dir, "approvals.jsonl");
+    const one = approval();
+    const approved = approval({
+      approvalId: "approval-2",
+      status: "approved",
+      approvedBy: "user-approver",
+    });
+    const consumed = {
+      ...approved,
+      status: "consumed" as const,
+      // Multi-byte characters so that some cuts split a character.
+      approvedBy: "user-\u00e9-\u20ac-\u{1f600}",
+      consumedAt: "2026-01-01T00:30:00.000Z",
+    };
+    const three = approval({ approvalId: "approval-3" });
+    const line = Buffer.from(JSON.stringify(consumed), "utf8");
+
+    for (let cut = 0; cut <= line.length; cut += 1) {
+      const content = tornFile(
+        filePath,
+        [one, approved],
+        line.subarray(0, cut),
+      );
+      // Only the full record (missing just its newline) is a complete write.
+      const expected =
+        cut === line.length ? consumed : approved;
+
+      const store = new FileApprovalStore(filePath);
+      assert.deepEqual(
+        store.list(),
+        [one, expected],
+        `load after cut at byte ${cut}`,
+      );
+      assert.deepEqual(
+        readFileSync(filePath),
+        content,
+        `loading must not modify the file (cut at byte ${cut})`,
+      );
+
+      store.create(three);
+      store.update("approval-1", { status: "rejected" });
+
+      assert.deepEqual(
+        new FileApprovalStore(filePath).list(),
+        [{ ...one, status: "rejected" }, expected, three],
+        `reload after cut at byte ${cut}`,
+      );
+      assert.equal(
+        lineCount(filePath),
+        cut === line.length ? 5 : 4,
+      );
+    }
+  });
+});
+
+test("FileApprovalStore recovers a file that contains only a torn record", () => {
+  withTempDir((dir) => {
+    const filePath = join(dir, "approvals.jsonl");
+
+    writeFileSync(filePath, "", "utf8");
+    assert.deepEqual(new FileApprovalStore(filePath).list(), []);
+
+    tornFile(filePath, [], '{"approvalId":"appro');
+    const store = new FileApprovalStore(filePath);
+    assert.deepEqual(store.list(), []);
+
+    store.create(approval());
+    assert.equal(
+      readFileSync(filePath, "utf8"),
+      `${JSON.stringify(approval())}\n`,
+    );
+  });
+});
+
+test("FileApprovalStore recovers torn records in CRLF files", () => {
+  withTempDir((dir) => {
+    const filePath = join(dir, "approvals.jsonl");
+    const one = approval();
+    const two = approval({ approvalId: "approval-2" });
+    const three = approval({ approvalId: "approval-3" });
+
+    for (const [tail, expected] of [
+      [JSON.stringify(two).slice(0, -5), [one]],
+      [`${JSON.stringify(two)}\r`, [one, two]],
+    ] as const) {
+      writeFileSync(
+        filePath,
+        `${JSON.stringify(one)}\r\n${tail}`,
+        "utf8",
+      );
+
+      const store = new FileApprovalStore(filePath);
+      assert.deepEqual(store.list(), expected);
+
+      store.create(three);
+      assert.deepEqual(
+        new FileApprovalStore(filePath).list(),
+        [...expected, three],
+      );
+    }
+  });
+});
+
+test("FileApprovalStore still rejects damage that is not a torn last record", () => {
+  withTempDir((dir) => {
+    const filePath = join(dir, "approvals.jsonl");
+    const torn = JSON.stringify(approval()).slice(0, -5);
+
+    // Newline-terminated lines were written completely.
+    tornFile(filePath, [], `${torn}\n`);
+    assert.throws(
+      () => new FileApprovalStore(filePath),
+      /invalid JSON at line 1/i,
+    );
+
+    tornFile(filePath, [], `${torn}\n${JSON.stringify(approval())}`);
+    assert.throws(
+      () => new FileApprovalStore(filePath),
+      /invalid JSON at line 1/i,
+    );
+
+    // A cut record cannot be parsed, so this one was written as invalid.
+    tornFile(
+      filePath,
+      [approval()],
+      JSON.stringify(approval({ status: "unknown" as never })),
+    );
+    assert.throws(
+      () => new FileApprovalStore(filePath),
+      /invalid status at line 2/i,
+    );
+
+    // Not the beginning of a record.
+    tornFile(filePath, [approval()], "not json");
+    assert.throws(
+      () => new FileApprovalStore(filePath),
+      /invalid JSON at line 2/i,
+    );
+  });
+});
+
+const appendOriginal = appendFileSync;
+
+/** Makes the next append write only part of its data and then fail. */
+function tearNextAppend(
+  t: test.TestContext,
+): void {
+  t.mock.method(
+    fs,
+    "appendFileSync",
+    (fd: number, data: string) => {
+      appendOriginal(fd, data.slice(0, -20));
+      throw new Error("ENOSPC: simulated partial write");
+    },
+    { times: 1 },
+  );
+}
+
+test("FileApprovalStore repairs a failed append before the next one", (t) => {
+  withTempDir((dir) => {
+    const filePath = join(dir, "approvals.jsonl");
+    const store = new FileApprovalStore(filePath);
+    const two = approval({ approvalId: "approval-2" });
+
+    store.create(approval());
+
+    tearNextAppend(t);
+    assert.throws(
+      () => store.update("approval-1", { status: "approved" }),
+      /simulated partial write/,
+    );
+    assert.equal(store.getById("approval-1")?.status, "pending");
+
+    store.create(two);
+    assert.deepEqual(
+      new FileApprovalStore(filePath).list(),
+      [approval(), two],
+    );
+  });
+});
+
+test("FileApprovalStore flushes a record before reporting it as stored", (t) => {
+  withTempDir((dir) => {
+    const store = new FileApprovalStore(
+      join(dir, "approvals.jsonl"),
+    );
+
+    store.create(approval());
+
+    t.mock.method(
+      fs,
+      "fsyncSync",
+      () => {
+        throw new Error("EIO: simulated flush failure");
+      },
+      { times: 1 },
+    );
+
+    assert.throws(
+      () => store.update("approval-1", { status: "approved" }),
+      /simulated flush failure/,
+    );
+    assert.equal(store.getById("approval-1")?.status, "pending");
+  });
+});
+
+test("a torn consume means the tool did not run, and the approval stays one-time", async (t) => {
+  const dir = mkdtempSync(
+    join(tmpdir(), "aegisora-approval-"),
+  );
+
+  try {
+    const filePath = join(dir, "approvals.jsonl");
+    let toolRuns = 0;
+    let fileWhenToolRan = "";
+
+    const start = () => {
+      const runtime = new AgentRuntime({
+        approvalStore: new FileApprovalStore(filePath),
+      });
+      runtime.create("agent-1");
+      runtime.registerProtectedTools(
+        [{
+          name: "crm.write",
+          description: "Write a CRM record.",
+          async execute() {
+            toolRuns += 1;
+            fileWhenToolRan = readFileSync(filePath, "utf8");
+            return "written";
+          },
+        }],
+        {
+          contractId: "contract-1",
+          agentId: "agent-1",
+          allowedTools: ["crm.write"],
+          approvalRequiredTools: ["crm.write"],
+        },
+      );
+      return runtime;
+    };
+    const run = (
+      runtime: AgentRuntime,
+      metadata?: Record<string, unknown>,
+    ) => runtime.executeRegisteredTool(
+      "agent-1",
+      "crm.write",
+      { customerId: "customer-42" },
+      metadata,
+    );
+
+    const first = start();
+    await assert.rejects(() => run(first), /ESCALATE/i);
+    const approvalId =
+      first.getApprovals().listPending()[0]!.approvalId;
+    first.getApprovals().approve({
+      approvalId,
+      actorId: "user-approver",
+    });
+
+    // The consume record is torn: the tool must not have run.
+    tearNextAppend(t);
+    await assert.rejects(
+      () => run(first, { approvalId }),
+      /BLOCK.*simulated partial write/i,
+    );
+    assert.equal(toolRuns, 0);
+    assert.equal(
+      readFileSync(filePath, "utf8").endsWith("\n"),
+      false,
+    );
+
+    // After a restart the unused approval works exactly once.
+    const second = start();
+    assert.equal(
+      await run(second, { approvalId }),
+      "written",
+    );
+    assert.equal(toolRuns, 1);
+
+    // The complete consume record was on disk before the tool ran.
+    assert.equal(fileWhenToolRan.endsWith("\n"), true);
+    assert.equal(
+      JSON.parse(
+        fileWhenToolRan.trim().split("\n").at(-1)!,
+      ).status,
+      "consumed",
+    );
+
+    for (const runtime of [second, start()]) {
+      await assert.rejects(
+        () => run(runtime, { approvalId }),
+        /BLOCK/i,
+      );
+    }
+    assert.equal(toolRuns, 1);
+    assert.equal(
+      new ApprovalEngine(
+        new FileApprovalStore(filePath),
+      ).get(approvalId)?.status,
+      "consumed",
+    );
+  } finally {
+    rmSync(dir, {
+      recursive: true,
+      force: true,
+    });
+  }
 });

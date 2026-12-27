@@ -1,7 +1,11 @@
 import {
   appendFileSync,
+  closeSync,
+  fsyncSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  truncateSync,
 } from "node:fs";
 
 import {
@@ -73,6 +77,27 @@ function invalidLine(
   return new Error(
     `Approval file contains ${reason} at line ${line}: ${filePath}`,
   );
+}
+
+/**
+ * True when an unterminated last line is an append that never finished.
+ *
+ * Every append is one JSON object followed by a newline, and an object cut
+ * short never parses. Anything else was not left by an interrupted append.
+ */
+function isTornRecord(
+  tail: string,
+): boolean {
+  if (!tail.startsWith("{")) {
+    return false;
+  }
+
+  try {
+    JSON.parse(tail);
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 function reviveApproval(
@@ -161,6 +186,11 @@ function reviveApproval(
  *
  * create() and update() append a complete ApprovalRecord per line. The file
  * is replayed on construction and the last record for an approvalId wins.
+ *
+ * A torn last record is ignored on load and removed by the next append. This
+ * is safe because append() flushes before it returns and callers act only
+ * after that: a torn "consumed" record means the tool never ran.
+ *
  * Previews are intentionally not stored here; they remain memory-only in
  * PreviewingApprovalEngine.
  */
@@ -169,6 +199,9 @@ export class FileApprovalStore
 
   private readonly records =
     new Map<string, ApprovalRecord>();
+
+  /** The file may not end with a newline, so the next append must check. */
+  private tailUnterminated = false;
 
   constructor(
     private readonly filePath: string,
@@ -202,10 +235,18 @@ export class FileApprovalStore
     }
 
     const lines = raw.split(/\r?\n/);
+    const lastIndex = lines.length - 1;
+
+    this.tailUnterminated =
+      lines[lastIndex] !== "";
 
     lines.forEach(
       (line, index) => {
-        if (line.trim() === "") {
+        if (
+          line.trim() === "" ||
+          (index === lastIndex &&
+            isTornRecord(line))
+        ) {
           return;
         }
 
@@ -235,6 +276,44 @@ export class FileApprovalStore
     );
   }
 
+  /**
+   * Removes a torn last record, or terminates a complete one, so that the
+   * next append starts on its own line.
+   */
+  private repairTail(): void {
+    let raw: Buffer;
+
+    try {
+      raw = readFileSync(
+        this.filePath,
+      );
+    } catch (error) {
+      if (isFileNotFound(error)) {
+        return;
+      }
+
+      throw error;
+    }
+
+    const tailStart =
+      raw.lastIndexOf("\n") + 1;
+    const tail =
+      raw.toString("utf8", tailStart);
+
+    if (isTornRecord(tail)) {
+      truncateSync(
+        this.filePath,
+        tailStart,
+      );
+    } else if (tail !== "") {
+      appendFileSync(
+        this.filePath,
+        "\n",
+        "utf8",
+      );
+    }
+  }
+
   private append(
     record: ApprovalRecord,
   ): void {
@@ -243,11 +322,30 @@ export class FileApprovalStore
       { recursive: true },
     );
 
-    appendFileSync(
+    if (this.tailUnterminated) {
+      this.repairTail();
+    }
+
+    // Stays set if the write fails part way.
+    this.tailUnterminated = true;
+
+    const fd = openSync(
       this.filePath,
-      `${JSON.stringify(record)}\n`,
-      "utf8",
+      "a",
     );
+
+    try {
+      appendFileSync(
+        fd,
+        `${JSON.stringify(record)}\n`,
+        "utf8",
+      );
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+
+    this.tailUnterminated = false;
   }
 
   create(
