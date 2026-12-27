@@ -48,7 +48,6 @@ function testSafeStringify() {
   const serializable = [
     { a: [1, "x", null, undefined], date: new Date(0) },
     { first: shared, second: shared, nested: [shared, { shared }] },
-    undefined,
     "text",
     [],
   ];
@@ -62,6 +61,12 @@ function testSafeStringify() {
     safeStringify(parent),
     '{"rows":"10","children":[{"parent":"[Circular]"},{"id":2}]}',
   );
+
+  // JSON.stringify() returns undefined for these instead of a string.
+  assert.equal(safeStringify(undefined), '"undefined"');
+  assert.equal(safeStringify(Symbol("s")), '"Symbol(s)"');
+  assert.equal(typeof safeStringify(() => {}), "string");
+  assert.equal(new AgentMemory().set("empty", undefined).content, '"undefined"');
 
   // The rest of the step record survives a result JSON has no form for.
   const memory = new AgentMemory();

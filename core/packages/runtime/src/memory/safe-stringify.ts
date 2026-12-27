@@ -2,14 +2,15 @@
  * `JSON.stringify()` for values that come from a tool. The tool has already
  * run, so recording its result must not throw: that would report a completed
  * action as failed. Gives the same text as `JSON.stringify()` whenever that
- * succeeds. Otherwise a BigInt becomes a string and a circular reference
- * becomes "[Circular]".
+ * returns one. Otherwise a BigInt becomes a string, a circular reference
+ * becomes "[Circular]", and a value without JSON text, such as `undefined`,
+ * becomes its `String()` form.
  */
 export function safeStringify(value: unknown): string {
   const ancestors: unknown[] = [];
 
   try {
-    return JSON.stringify(value, function (this: unknown, _key, current) {
+    const text = JSON.stringify(value, function (this: unknown, _key, current) {
       if (typeof current === "bigint") return current.toString();
       if (typeof current !== "object" || current === null) return current;
 
@@ -21,6 +22,9 @@ export function safeStringify(value: unknown): string {
       ancestors.push(current);
       return current;
     });
+
+    // `undefined`, functions and symbols have no JSON text of their own.
+    return text === undefined ? JSON.stringify(String(value)) : text;
   } catch {
     // For example a getter or toJSON() that throws.
     return JSON.stringify("[Unserializable]");
