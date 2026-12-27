@@ -116,3 +116,6 @@ Companies can test Aegisora on a real agent workflow in a free pilot. See [docs/
 ## License
 
 [MIT](./LICENSE)
+## Join the Aegisora Community
+
+Interested in contributing? Read [CONTRIBUTING.md](./CONTRIBUTING.md), then submit a voluntary [Aegisora Contributors join request](https://github.com/aegisora-ai/aegisora/issues/new?template=community_join.yml). Organization invitations are sent only after the requester explicitly checks the invitation-consent box.

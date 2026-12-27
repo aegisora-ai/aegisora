@@ -598,3 +598,7 @@ A small documentation fix, a reproducible bug report, a security test, a new int
 > **Write secure code. Test your assumptions. Document your changes. Leave the project better than you found it.**
 
 Thank you for helping build Aegisora.
+
+## Join the Aegisora Contributors Team
+
+Anyone interested in joining the open-source community can submit a [Community Join Request](https://github.com/aegisora-ai/aegisora/issues/new?template=community_join.yml). The request form requires explicit consent before the automated organization-invitation workflow can send an invitation. Joining the organization is optional; public contributions can also be made through forks and pull requests.

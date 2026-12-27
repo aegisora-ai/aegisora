@@ -1,0 +1,46 @@
+name: Join Aegisora Contributors
+description: Request a voluntary invitation to the Aegisora GitHub organization.
+title: "[Community Join] Request to join Aegisora Contributors"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        <!-- aegisora-community-join-request -->
+        Thanks for your interest in Aegisora. This request is for people who want to join the open-source community. Your GitHub username is taken from your signed-in account.
+
+  - type: dropdown
+    id: contribution_area
+    attributes:
+      label: Main contribution area
+      description: Choose the area where you are most likely to contribute.
+      options:
+        - AI agent security
+        - Runtime security and policy engineering
+        - MCP and integrations
+        - Backend and infrastructure
+        - Frontend and developer experience
+        - Testing and quality engineering
+        - Documentation and technical writing
+        - Security research
+        - Community and developer relations
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: contribution_context
+    attributes:
+      label: What would you like to contribute?
+      description: Briefly mention relevant projects, skills, or the kind of work you want to explore. Do not include secrets or private information.
+      placeholder: I have worked on ... and would like to help with ...
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: invitation_consent
+    attributes:
+      label: Organization invitation consent
+      description: An organization invitation will be sent to your GitHub account if the request passes the automated checks.
+      options:
+        - label: I explicitly request an invitation to join the aegisora-ai GitHub organization as a Member and to be added to the Contributors team.
+          required: true

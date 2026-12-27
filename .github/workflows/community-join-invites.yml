@@ -1,0 +1,192 @@
+name: Aegisora Community Join Invitations
+
+on:
+  schedule:
+    - cron: "17 8 * * *"
+
+permissions:
+  issues: write
+
+concurrency:
+  group: aegisora-community-join-invitations
+  cancel-in-progress: false
+
+jobs:
+  process-join-requests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Process explicit community join requests
+        uses: actions/github-script@v9
+        env:
+          AEGISORA_ORG_INVITE_TOKEN: ${{ secrets.AEGISORA_ORG_INVITE_TOKEN }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const org = "aegisora-ai";
+            const teamSlug = "contributors";
+            const marker = "<!-- aegisora-community-join-request -->";
+            const consentText = "I explicitly request an invitation to join the aegisora-ai GitHub organization as a Member and to be added to the Contributors team.";
+            const maxInvitesPerRun = 500;
+            const inviteToken = process.env.AEGISORA_ORG_INVITE_TOKEN;
+
+            if (!inviteToken) {
+              core.setFailed("Missing repository secret AEGISORA_ORG_INVITE_TOKEN. Configure an organization-owner token with Members read/write.");
+              return;
+            }
+
+            const apiBase = "https://api.github.com";
+            const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+            async function orgApi(path, method = "GET", body = undefined) {
+              const response = await fetch(`${apiBase}${path}`, {
+                method,
+                headers: {
+                  Accept: "application/vnd.github+json",
+                  Authorization: `Bearer ${inviteToken}`,
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  ...(body ? { "Content-Type": "application/json" } : {})
+                },
+                ...(body ? { body: JSON.stringify(body) } : {})
+              });
+
+              const raw = await response.text();
+              let data = null;
+              try { data = raw ? JSON.parse(raw) : null; }
+              catch { data = { message: raw }; }
+
+              if (!response.ok) {
+                const error = new Error(data?.message || `GitHub API HTTP ${response.status}`);
+                error.status = response.status;
+                throw error;
+              }
+              return data;
+            }
+
+            async function membershipStatus(login) {
+              const response = await fetch(`${apiBase}/orgs/${org}/members/${encodeURIComponent(login)}`, {
+                headers: {
+                  Accept: "application/vnd.github+json",
+                  Authorization: `Bearer ${inviteToken}`,
+                  "X-GitHub-Api-Version": "2022-11-28"
+                }
+              });
+              if (response.status === 204) return "member";
+              if (response.status === 404) return "not_member";
+              const text = await response.text();
+              const error = new Error(`Membership check failed: HTTP ${response.status} ${text}`);
+              error.status = response.status;
+              throw error;
+            }
+
+            async function finishIssue(issue, message) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                body: message
+              });
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                state: "closed"
+              });
+            }
+
+            const team = await orgApi(`/orgs/${org}/teams/${teamSlug}`);
+            if (!team?.id) throw new Error(`Could not resolve team ${teamSlug}`);
+
+            const pending = new Set();
+            for (let page = 1; page <= 20; page++) {
+              const batch = await orgApi(`/orgs/${org}/invitations?per_page=100&page=${page}`);
+              if (!Array.isArray(batch)) throw new Error("Unexpected pending-invitations response");
+              for (const invitation of batch) {
+                if (invitation?.login) pending.add(invitation.login.toLowerCase());
+              }
+              if (batch.length < 100) break;
+            }
+
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              per_page: 100
+            });
+
+            const requests = issues.filter((issue) => {
+              if (issue.pull_request || !issue.body) return false;
+              const body = issue.body.toLowerCase();
+              return body.includes(marker) && body.includes(consentText.toLowerCase());
+            });
+
+            core.info(`Found ${requests.length} open, consent-marked community join requests.`);
+
+            let invited = 0;
+            let skipped = 0;
+
+            for (const issue of requests) {
+              if (invited >= maxInvitesPerRun) {
+                core.warning(`Per-run ceiling of ${maxInvitesPerRun} reached. Remaining requests stay open for the next run.`);
+                break;
+              }
+
+              const login = issue.user?.login;
+              if (!login || issue.user?.type === "Bot" || login.endsWith("[bot]")) {
+                core.warning(`Skipping issue #${issue.number}: author is not a normal GitHub user.`);
+                continue;
+              }
+
+              const checkedConsent = issue.body.split(/\r?\n/).some((line) => {
+                if (!/^-\s*\[x\]\s*/i.test(line)) return false;
+                return line.replace(/^-\s*\[x\]\s*/i, "").trim().toLowerCase() === consentText.toLowerCase();
+              });
+
+              if (!checkedConsent) {
+                core.info(`Issue #${issue.number}: consent checkbox is not checked; leaving it open.`);
+                continue;
+              }
+
+              try {
+                const account = await orgApi(`/users/${encodeURIComponent(login)}`);
+                if (account.type !== "User") {
+                  core.warning(`Skipping ${login}: account is not a regular user account.`);
+                  continue;
+                }
+
+                const membership = await membershipStatus(login);
+                if (membership === "member") {
+                  await finishIssue(issue, "You are already a member of the Aegisora organization. No duplicate invitation was sent. Welcome to the community!");
+                  skipped++;
+                  continue;
+                }
+
+                if (pending.has(login.toLowerCase())) {
+                  await finishIssue(issue, "A pending Aegisora organization invitation already exists for your account. Please accept the existing invitation from GitHub notifications or email. No duplicate invitation was sent.");
+                  skipped++;
+                  continue;
+                }
+
+                await orgApi(`/orgs/${org}/invitations`, "POST", {
+                  invitee_id: account.id,
+                  role: "direct_member",
+                  team_ids: [team.id]
+                });
+
+                pending.add(login.toLowerCase());
+                invited++;
+
+                await finishIssue(issue, "Your request was processed successfully. A GitHub invitation to join aegisora-ai as a Member and join the Contributors team has been created. Please accept it from GitHub notifications or your email. Invitations expire after seven days.");
+
+                core.info(`Invitation created for ${login} (issue #${issue.number}).`);
+                await delay(1500);
+              } catch (error) {
+                core.error(`Could not process ${login} from issue #${issue.number}: ${error.message}`);
+                if ([403, 422, 429].includes(error.status)) {
+                  core.warning("GitHub rate, validation, or permission restriction reached. Stopping this run; unprocessed requests remain open.");
+                  break;
+                }
+              }
+            }
+
+            core.info(`Run complete. Invitations created: ${invited}; already-member/pending requests closed: ${skipped}.`);
