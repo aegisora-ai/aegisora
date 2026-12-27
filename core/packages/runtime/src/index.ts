@@ -1,3 +1,4 @@
+export type { AgentBudget } from "./usage/agent-budget";
 export {
 Agent,
 AgentRuntime,

@@ -1,3 +1,4 @@
+import { configureBudgets, type AgentBudget } from "../../usage/agent-budget";
 import { ToolRegistry, ToolSelector, EchoTool } from "../../tools";
 
 import type {
@@ -77,6 +78,7 @@ export interface AgentExecutionResponse {
 }
 
 export interface AgentRuntimeOptions {
+  readonly agentBudgets?: Readonly<Record<string, AgentBudget>>;
   readonly enterpriseApprovalConfig?: EnterpriseApprovalRuntimeConfig;
   readonly approvalStore?: ApprovalStore;
 }
@@ -177,6 +179,10 @@ export class AgentRuntime {
       isEnterpriseApprovalConfig(optionsOrConfig)
         ? { enterpriseApprovalConfig: optionsOrConfig }
         : optionsOrConfig ?? {};
+
+    if (options.agentBudgets !== undefined) {
+      configureBudgets(this.context, options.agentBudgets);
+    }
 
     this.approvalEngine = new PreviewingApprovalEngine(
       options.approvalStore,
