@@ -2,6 +2,10 @@ import {
 Reflection
 } from "./reflection";
 
+import {
+safeStringify
+} from "../memory/safe-stringify";
+
 
 export class ReflectionEngine {
 
@@ -20,7 +24,7 @@ crypto.randomUUID(),
 agentId,
 
 thoughts:
-`Analyzed execution result: ${JSON.stringify(result)}`,
+`Analyzed execution result: ${safeStringify(result)}`,
 
 improvements:[
 

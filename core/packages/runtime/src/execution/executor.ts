@@ -345,11 +345,6 @@ private async executeStep(
         authorization,
       );
 
-    console.log(
-      "TOOL RESULT:",
-      JSON.stringify(result)
-    );
-
     agent.remember(
       `step_${step.order}`,
       {
