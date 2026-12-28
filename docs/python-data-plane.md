@@ -15,6 +15,15 @@ pip install -r core/requirements.txt
 python -m uvicorn core.main:app --port 8000
 ```
 
+On Windows, run these commands from the repository root in PowerShell.
+
+```powershell
+$venv = Join-Path $env:TEMP 'aegisora-venv'
+python -m venv $venv
+& "$venv\Scripts\python.exe" -m pip install -r core/requirements.txt
+& "$venv\Scripts\python.exe" -m uvicorn core.main:app --port 8000
+```
+
 The service listens on `http://127.0.0.1:8000`. Keep this terminal running and use a second terminal for the calls below.
 
 ## Check health
