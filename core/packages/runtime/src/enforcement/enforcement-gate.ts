@@ -932,13 +932,19 @@ private authorityExecutionWorkspaceResolver?: (
         metadata,
         {
           decision: "BLOCK",
-          reason: `Rate limit exceeded: more than ${rateLimit.limit} calls per ${Math.round(rateLimit.windowMs / 1000)}s for this agent`,
+          reason:
+            rateLimit.rejectionReason === "capacity"
+              ? "Rate limiter capacity exhausted; new agent request denied fail-closed."
+              : `Rate limit exceeded: more than ${rateLimit.limit} calls per ${Math.round(rateLimit.windowMs / 1000)}s for this agent`,
           riskScore: 70,
           threats: [
             {
               type: "rate_limit",
               severity: "medium",
-              description: "Per-agent call rate exceeded the configured limit",
+              description:
+                rateLimit.rejectionReason === "capacity"
+                  ? "Tracked-agent capacity exhausted"
+                  : "Per-agent call rate exceeded the configured limit",
               score: 70,
             },
           ],

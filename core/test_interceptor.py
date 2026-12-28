@@ -1,4 +1,5 @@
 import os
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from interceptor import (
@@ -218,17 +219,180 @@ def test_rate_limit_config_is_read_per_call() -> None:
     assert second_exceeded.decision == BLOCK
 
 
-def test_rate_limiter_bounds_tracked_keys() -> None:
-
+def test_rate_limiter_fails_closed_without_evicting_active_counters() -> None:
     limiter = SlidingWindowRateLimiter(max_tracked_keys=2)
 
-    assert limiter.check("tenant-a", 10, 60_000, 100.0)
-    assert limiter.check("tenant-b", 10, 60_000, 100.0)
-    assert limiter.check("tenant-c", 10, 60_000, 100.0)
+    assert limiter.check("tenant-a", 1, 60_000, 100.0)
+    assert limiter.check("tenant-c", 1, 60_000, 100.0)
 
-    assert len(limiter._hits) == 2
-    assert "tenant-a" not in limiter._hits
+    allowed, reason = limiter.check_with_reason(
+        "tenant-b", 1, 100, 100.5
+    )
 
+    assert allowed is False
+    assert reason == "capacity"
+    assert set(limiter._hits) == {"tenant-a", "tenant-c"}
+
+    # Tenant A must retain its original quota history.
+    allowed, reason = limiter.check_with_reason(
+        "tenant-a", 1, 60_000, 100.6
+    )
+
+    assert allowed is False
+    assert reason == "limit"
+    assert "tenant-a" in limiter._hits
+
+
+def test_rate_limiter_reclaims_only_expired_counters() -> None:
+    limiter = SlidingWindowRateLimiter(max_tracked_keys=1)
+
+    assert limiter.check("tenant-old", 5, 1_000, 100.0)
+    assert limiter.check("tenant-new", 5, 1_000, 102.0)
+
+    assert "tenant-old" not in limiter._hits
+    assert "tenant-new" in limiter._hits
+
+
+def test_rate_limiter_reclaims_expired_hits_using_each_hits_window() -> None:
+    limiter = SlidingWindowRateLimiter(max_tracked_keys=2)
+
+    assert limiter.check("tenant-short", 5, 100, 100.0)
+    assert limiter.check("tenant-long", 1, 60_000, 100.0)
+
+    # The short-window hit has expired. The long-window hit has not.
+    assert limiter.check("tenant-new", 5, 60_000, 101.0)
+
+    assert "tenant-short" not in limiter._hits
+    assert "tenant-long" in limiter._hits
+    assert "tenant-new" in limiter._hits
+
+    # The long-window tenant must remain over quota.
+    assert not limiter.check("tenant-long", 1, 60_000, 101.1)
+
+
+def test_rate_limiter_preserves_existing_hit_when_window_changes() -> None:
+    limiter = SlidingWindowRateLimiter(max_tracked_keys=2)
+
+    assert limiter.check("tenant-a", 1, 60_000, 100.0)
+
+    allowed, reason = limiter.check_with_reason(
+        "tenant-a", 1, 100, 100.5
+    )
+
+    assert allowed is False
+    assert reason == "limit"
+    assert limiter._hits["tenant-a"] == [160.0]
+
+
+def test_rate_limiter_concurrent_checks_are_atomic() -> None:
+    limiter = SlidingWindowRateLimiter(max_tracked_keys=10)
+
+    with ThreadPoolExecutor(max_workers=16) as executor:
+        results = list(
+            executor.map(
+                lambda _: limiter.check(
+                    "tenant-concurrent", 5, 60_000, 100.0
+                ),
+                range(100),
+            )
+        )
+
+    assert sum(results) == 5
+    assert len(limiter._hits["tenant-concurrent"]) == 5
+
+
+def test_rate_limiter_handles_out_of_order_timestamps() -> None:
+    limiter = SlidingWindowRateLimiter(max_tracked_keys=2)
+
+    assert limiter.check("tenant-a", 2, 1_000, 101.0)
+    assert limiter.check("tenant-a", 2, 1_000, 100.0)
+
+    # The 100.0 hit expires at 101.0; the 101.0 hit remains active.
+    assert limiter.check("tenant-a", 2, 1_000, 101.1)
+    assert not limiter.check("tenant-a", 2, 1_000, 101.2)
+
+    assert limiter._hits["tenant-a"] == [102.0, 102.1]
+
+
+def test_unknown_tenants_do_not_consume_rate_limiter_capacity() -> None:
+    limiter = SlidingWindowRateLimiter(max_tracked_keys=1)
+    engine = InterceptorEngine(rate_limiter=limiter)
+
+    with _rate_limit_env("1"):
+        unknown = _search(engine, "tenant-unknown")
+        registered = _search(engine, "tenant-demo")
+        second_registered = _search(engine, "tenant-restricted")
+
+    assert unknown.decision == BLOCK
+    assert "not registered" in unknown.reason
+    assert "tenant-unknown" not in limiter._hits
+
+    assert registered.decision == ALLOW
+
+    assert second_registered.decision == BLOCK
+    assert "capacity exhausted" in second_registered.reason.lower()
+
+    assert set(limiter._hits) == {"tenant-demo"}
+
+
+def test_rate_limiter_rejects_invalid_capacity() -> None:
+    for invalid_capacity in (0, -1, True, 1.5):
+        try:
+            SlidingWindowRateLimiter(
+                max_tracked_keys=invalid_capacity
+            )
+        except ValueError:
+            continue
+
+        raise AssertionError(
+            f"Invalid capacity was accepted: {invalid_capacity!r}"
+        )
+
+
+def test_unsafe_integer_rate_limit_config_falls_back_to_default() -> None:
+    engine = InterceptorEngine()
+
+    with _rate_limit_env("9007199254740992"):
+        decisions = [_search(engine) for _ in range(101)]
+
+    assert all(decision.allowed for decision in decisions[:100])
+    assert decisions[100].decision == BLOCK
+    assert "Rate limit exceeded" in decisions[100].reason
+
+def test_rate_limiter_capacity_cache_avoids_repeated_sweeps() -> None:
+    limiter = SlidingWindowRateLimiter(max_tracked_keys=2)
+
+    assert limiter.check("tenant-a", 1, 60_000, 100.0)
+    assert limiter.check("tenant-b", 1, 60_000, 100.0)
+
+    purge_calls = 0
+    original_purge = limiter._purge_expired
+
+    def counted_purge(now: float) -> None:
+        nonlocal purge_calls
+        purge_calls += 1
+        original_purge(now)
+
+    limiter._purge_expired = counted_purge
+
+    for index, now in enumerate((100.5, 100.6, 159.9)):
+        allowed, reason = limiter.check_with_reason(
+            f"overflow-{index}", 1, 60_000, now
+        )
+
+        assert allowed is False
+        assert reason == "capacity"
+
+    assert purge_calls == 0
+
+    # The exact earliest-expiry boundary triggers one cleanup.
+    allowed, reason = limiter.check_with_reason(
+        "tenant-after-expiry", 1, 60_000, 160.0
+    )
+
+    assert allowed is True
+    assert reason is None
+    assert purge_calls == 1
 
 if __name__ == "__main__":
     test_allowed_tool()
@@ -242,6 +406,15 @@ if __name__ == "__main__":
     test_rate_limit_zero_disables_limit()
     test_invalid_rate_limit_env_falls_back_to_default()
     test_rate_limit_config_is_read_per_call()
-    test_rate_limiter_bounds_tracked_keys()
+    test_rate_limiter_fails_closed_without_evicting_active_counters()
+    test_rate_limiter_reclaims_expired_hits_using_each_hits_window()
+    test_rate_limiter_preserves_existing_hit_when_window_changes()
+    test_rate_limiter_concurrent_checks_are_atomic()
+    test_rate_limiter_handles_out_of_order_timestamps()
+    test_unknown_tenants_do_not_consume_rate_limiter_capacity()
+    test_rate_limiter_rejects_invalid_capacity()
+
+    test_unsafe_integer_rate_limit_config_falls_back_to_default()
+    test_rate_limiter_capacity_cache_avoids_repeated_sweeps()
 
     print("INTERCEPTOR SMOKE TESTS: PASS")

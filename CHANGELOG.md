@@ -32,6 +32,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- Prevent tenant rate-limit bypass through active counter eviction; reclaim expired counters only and reject new keys when capacity remains exhausted.
+- Serialize rate-limit state updates and prevent unknown or disabled tenant IDs from consuming tracked-key capacity.
+- Retain individual hit expiry times so tenant-specific window settings cannot clear another tenant's active rate-limit history.
+- Align TypeScript and Python rate-limit configuration parsing, reject unsafe integer values, and use monotonic clocks.
+- Cache the earliest active expiry to avoid repeated full-capacity sweeps while preserving fail-closed behavior.
+
 - Replace backtracking regular expressions in the PII email detector and the Gmail base64url helper with linear-time code (CodeQL js/polynomial-redos).
 - The approvals-console example no longer returns error details for 4xx/5xx error responses (CodeQL js/stack-trace-exposure).
 

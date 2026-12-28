@@ -172,8 +172,12 @@ To see it, restart the service with `AEGISORA_RATE_LIMIT_MAX=2 python -m uvicorn
 In-memory limits:
 
 - Counters live per `InterceptorEngine` instance. The service creates one at import, so counters reset on restart and are not shared across separate worker processes.
-- Counters track at most 10,000 tenant keys; when that limit is exceeded the least-recently-used key is evicted.
-- With the limiter enabled, requests are counted per tenant after `tenant_id` validation and before policy lookup. Calls later blocked by policy, or using an unknown tenant, still consume that tenant's quota.
+- Counters track at most 10,000 tenant keys. Active counters are never evicted to make room for another tenant.
+- Every accepted hit retains its own expiry time, calculated from the window supplied with that hit. One tenant's shorter window cannot expire another tenant's longer-lived hits.
+- When capacity is reached, expired hits are removed from each tenant's history. A tenant key is reclaimed only when its complete hit history has expired. If capacity remains exhausted, a new tenant key is rejected with a fail-closed `BLOCK` decision.
+- Existing tenant counters remain intact during capacity pressure. An active tenant cannot regain quota merely because another tenant key arrives.
+- Requests are counted after a registered, enabled tenant policy is resolved and before tool authorization. Unknown and disabled tenants do not allocate rate-limit entries. Requests from an enabled tenant that later fail tool authorization still consume that tenant's quota.
+- Counter updates and capacity cleanup are protected by a process-local lock. Counters are still in-memory, per process, and reset on restart; this is not a distributed rate limiter.
 
 ## Calling from Python
 

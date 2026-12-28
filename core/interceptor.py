@@ -14,9 +14,9 @@ Flow:
       |
       +--> validate request
       |
-      +--> check per-tenant rate limit
-      |
       +--> resolve tenant policy
+      |
+      +--> check per-tenant rate limit
       |
       +--> authorize tool
       |
@@ -41,8 +41,9 @@ Rate limiting config (read on every call):
 from __future__ import annotations
 
 import os
+import threading
 import time
-from collections import OrderedDict, deque
+from bisect import bisect_right, insort
 from dataclasses import asdict, dataclass
 from typing import Any, Mapping, Protocol
 from uuid import uuid4
@@ -58,27 +59,84 @@ MAX_TRACKED_RATE_LIMIT_KEYS = 10_000
 
 def _read_non_negative_int(name: str, fallback: int) -> int:
     raw = os.environ.get(name)
+
     if raw is None:
         return fallback
+
     raw = raw.strip()
+
     if not raw or not (raw.isascii() and raw.isdigit()):
         return fallback
-    return int(raw)
+
+    try:
+        value = int(raw)
+    except ValueError:
+        return fallback
+
+    # Match JavaScript Number.MAX_SAFE_INTEGER.
+    return (
+        value
+        if value <= 9_007_199_254_740_991
+        else fallback
+    )
 
 
 class SlidingWindowRateLimiter:
     """
-    In-memory sliding-window limiter keyed by tenant id.
+    Bounded, thread-safe in-memory sliding-window limiter.
 
-    Counters live per InterceptorEngine instance and reset on restart.
+    Each accepted hit stores its own expiry deadline. A tenant's shorter
+    window cannot expire another tenant's longer-lived rate-limit history.
+
+    Active tenant counters are never evicted to make room for new keys.
+    Expired hits can be reclaimed safely.
+
+    If capacity remains exhausted after expiry cleanup, new tenant keys
+    are denied. This is deliberate fail-closed behavior.
     """
 
     def __init__(
         self,
         max_tracked_keys: int = MAX_TRACKED_RATE_LIMIT_KEYS,
     ) -> None:
-        self._hits: OrderedDict[str, deque[float]] = OrderedDict()
+        if (
+            isinstance(max_tracked_keys, bool)
+            or not isinstance(max_tracked_keys, int)
+            or max_tracked_keys < 1
+        ):
+            raise ValueError(
+                "max_tracked_keys must be a positive integer."
+            )
+
+        self._hits: dict[str, list[float]] = {}
         self._max_tracked_keys = max_tracked_keys
+        self._next_expiry_at: float | None = None
+        self._lock = threading.Lock()
+
+    def _purge_expired(self, now: float) -> None:
+        """
+        Purge expired hits and rebuild the earliest-expiry cache.
+
+        Caller must hold self._lock.
+        """
+        earliest: float | None = None
+
+        for tenant_key, expiries in list(self._hits.items()):
+            expired_count = bisect_right(expiries, now)
+
+            if expired_count:
+                del expiries[:expired_count]
+
+            if not expiries:
+                self._hits.pop(tenant_key, None)
+                continue
+
+            first = expiries[0]
+
+            if earliest is None or first < earliest:
+                earliest = first
+
+        self._next_expiry_at = earliest
 
     def check(
         self,
@@ -87,30 +145,71 @@ class SlidingWindowRateLimiter:
         window_ms: int,
         now: float,
     ) -> bool:
+        allowed, _ = self.check_with_reason(
+            key=key,
+            limit=limit,
+            window_ms=window_ms,
+            now=now,
+        )
+        return allowed
+
+    def check_with_reason(
+        self,
+        key: str,
+        limit: int,
+        window_ms: int,
+        now: float,
+    ) -> tuple[bool, str | None]:
+        """
+        Return (allowed, rejection_reason).
+
+        rejection_reason:
+          None      request accepted
+          "limit"   tenant quota exhausted
+          "capacity" no safe slot for a new tenant key
+        """
         if limit <= 0:
-            return True
+            return True, None
 
-        window = window_ms / 1000.0
-        cutoff = now - window
+        expiry = now + (window_ms / 1000.0)
 
-        hits = self._hits.get(key)
-        if hits is None:
-            hits = deque()
-            self._hits[key] = hits
-        else:
-            self._hits.move_to_end(key)
+        with self._lock:
+            expiries = self._hits.get(key)
 
-        while hits and hits[0] <= cutoff:
-            hits.popleft()
+            if expiries is None:
+                if len(self._hits) >= self._max_tracked_keys:
+                    if (
+                        self._next_expiry_at is not None
+                        and self._next_expiry_at <= now
+                    ):
+                        self._purge_expired(now)
 
-        if len(hits) >= limit:
-            return False
+                if len(self._hits) >= self._max_tracked_keys:
+                    return False, "capacity"
 
-        hits.append(now)
-        while len(self._hits) > self._max_tracked_keys:
-            self._hits.popitem(last=False)
+                expiries = []
+                self._hits[key] = expiries
 
-        return True
+            else:
+                expired_count = bisect_right(expiries, now)
+
+                if expired_count:
+                    del expiries[:expired_count]
+
+            if len(expiries) >= limit:
+                return False, "limit"
+
+            # Store this hit's own deadline, not its raw timestamp.
+            # Sorting allows safe cleanup even for out-of-order arrivals.
+            insort(expiries, expiry)
+
+            if (
+                self._next_expiry_at is None
+                or expiry < self._next_expiry_at
+            ):
+                self._next_expiry_at = expiry
+
+            return True, None
 
 
 @dataclass(frozen=True)
@@ -274,7 +373,7 @@ class InterceptorEngine:
             or DEFAULT_RATE_LIMIT_WINDOW_MS
         )
 
-        allowed = self.rate_limiter.check(
+        allowed, rejection = self.rate_limiter.check_with_reason(
             tenant_id,
             limit,
             window_ms,
@@ -283,6 +382,12 @@ class InterceptorEngine:
 
         if allowed:
             return None
+
+        if rejection == "capacity":
+            return (
+                "Rate limiter capacity exhausted; "
+                "new tenant request denied fail-closed."
+            )
 
         return (
             "Rate limit exceeded: more than "
@@ -337,19 +442,6 @@ class InterceptorEngine:
         assert tool is not None
         assert action is not None
 
-        rate_limit_reason = self._rate_limit_reason(tenant_id)
-
-        if rate_limit_reason is not None:
-
-            return self._block(
-                tenant_id=tenant_id,
-                tool=tool,
-                action=action,
-                request_id=request_id,
-                reason=rate_limit_reason,
-                correlation_id=correlation_id,
-            )
-
         policy = self.policy_store.get_tenant_policy(
             tenant_id
         )
@@ -373,6 +465,19 @@ class InterceptorEngine:
                 action=action,
                 request_id=request_id,
                 reason="Tenant policy is disabled.",
+                correlation_id=correlation_id,
+            )
+
+        rate_limit_reason = self._rate_limit_reason(tenant_id)
+
+        if rate_limit_reason is not None:
+
+            return self._block(
+                tenant_id=tenant_id,
+                tool=tool,
+                action=action,
+                request_id=request_id,
+                reason=rate_limit_reason,
                 correlation_id=correlation_id,
             )
 
