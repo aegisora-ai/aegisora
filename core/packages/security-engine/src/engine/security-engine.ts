@@ -20,9 +20,15 @@ export class SecurityEngine {
       }
     }
 
-    const riskScore = threats.reduce(
-      (total, threat) => total + threat.score,
-      0,
+    const riskScore = Math.min(
+      100,
+      Math.max(
+        0,
+        threats.reduce(
+          (total, threat) => total + threat.score,
+          0,
+        ),
+      ),
     );
 
     return {
