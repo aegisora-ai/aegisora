@@ -267,6 +267,7 @@ export type {
 
 export {
   ApprovalEngine,
+  EnterpriseApprovalResolutionSync,
   FileApprovalStore,
   MemoryApprovalStore,
   PreviewingApprovalEngine,
@@ -280,6 +281,8 @@ export type {
   ApprovalRequestBinding,
   ApprovalStatus,
   ApprovalStore,
+  EnterpriseApprovalResolutionInput,
+  EnterpriseApprovalResolutionResult,
 } from "./approval";
 
 export { createApprovalController } from "./approval/approval-controller";

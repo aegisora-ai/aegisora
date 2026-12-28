@@ -47,7 +47,18 @@ Only approval records are persisted. Previews stay memory-only by design, so aft
 
 ## Enterprise approval mode
 
-When enterprise approval is configured, the controller refuses to approve or reject (`[ENFORCEMENT:BLOCK]`). Resolve approvals through `EnterpriseApprovalResolutionSync` instead. This guard is covered by a test against the controller; an end-to-end test with a real enterprise configuration still needs that configuration.
+When enterprise approval is configured, the controller refuses to approve or reject (`[ENFORCEMENT:BLOCK]`). Resolve approvals through `EnterpriseApprovalResolutionSync` (exported from `@aegisora/runtime`) using the runtime's host-only `runtime.getEnterpriseApprovalResolutionSync()` accessor, which is bound to the runtime's approval engine and enterprise bridge:
+
+```ts
+const sync = runtime.getEnterpriseApprovalResolutionSync();
+sync.approve({
+  workspaceId: "ws",
+  runtimeApprovalId: approvalId,
+  actorId: "alice",
+});
+```
+
+Never expose `getEnterpriseApprovalResolutionSync()` to the agent. Calling it on a runtime without `enterpriseApprovalConfig` throws `[ENFORCEMENT:BLOCK]`.
 
 ## Scope
 
