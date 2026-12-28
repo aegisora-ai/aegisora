@@ -63,7 +63,9 @@ agent:Agent,
 
 goal:string,
 
- goalId:string
+ goalId:string,
+
+approvalId?:string
 
 ){
 
@@ -95,7 +97,8 @@ goalId
 
 lastExecutionResult = await this.executor.execute(
 agent,
-plan
+plan,
+approvalId
 );
 
 const observation =

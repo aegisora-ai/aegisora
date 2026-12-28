@@ -23,6 +23,10 @@ AGENT_STOPPED:
 "agent.stopped",
 
 
+AGENT_ESCALATED:
+"agent.escalated",
+
+
 TOOL_CALLED:
 "tool.called",
 

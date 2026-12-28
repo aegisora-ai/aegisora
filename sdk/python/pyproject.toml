@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Thin Python client for the Aegisora data plane /intercept endpoint. Fails closed."
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "Apache-2.0" }
+license = { text = "MIT" }
 dependencies = ["httpx>=0.27"]
 
 [project.optional-dependencies]

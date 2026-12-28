@@ -47,7 +47,16 @@ for(
 const listener of this.listeners
 ){
 
+try{
 listener(event);
+}catch(error){
+// shortcut: isolate sync listener errors via console.error so EnforcementGate still completes.
+console.error(
+"[aegisora] EventBus listener failed",
+{ eventType: event.type, eventId: event.id },
+error,
+);
+}
 
 }
 
