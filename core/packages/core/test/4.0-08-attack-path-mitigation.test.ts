@@ -305,6 +305,67 @@ describe("4.0-08 attack-path mitigation", () => {
     );
   });
 
+  it("does not recommend a control that reduces nothing over one that reduces the blast radius", () => {
+    const node = (
+      id: string,
+      type: CompromiseSimulationGraph["nodes"][number]["type"],
+      extra: Partial<CompromiseSimulationGraph["nodes"][number]> = {},
+    ) => ({ id, workspaceId: "workspace-a", type, ...extra });
+
+    const edge = (
+      id: string,
+      from: string,
+      to: string,
+      type: CompromiseSimulationGraph["edges"][number]["type"],
+    ) => ({ id, workspaceId: "workspace-a", from, to, type });
+
+    // Two redundant routes reach the sensitive resource, so cutting one of
+    // them changes nothing. Cutting g3 removes the production resource.
+    const redundant: CompromiseSimulationGraph = {
+      nodes: [
+        node("agent:finance", "agent"),
+        node("capability:c1", "capability"),
+        node("capability:c2", "capability"),
+        node("resource:db", "resource", { sensitive: true }),
+        node("resource:x", "resource", { environment: "production" }),
+      ],
+      edges: [
+        edge("g1", "agent:finance", "capability:c1", "GRANTS"),
+        edge("g2", "agent:finance", "capability:c2", "GRANTS"),
+        edge("r1", "capability:c1", "resource:db", "REACHES"),
+        edge("r2", "capability:c2", "resource:db", "REACHES"),
+        edge("g3", "agent:finance", "resource:x", "REACHES"),
+      ],
+    };
+
+    const result =
+      new AttackPathMitigationEngine().optimize({
+        workspaceId: "workspace-a",
+        agentId: "finance",
+        graph: redundant,
+      });
+
+    assert.equal(
+      result.recommended?.targetEdgeId,
+      "g3",
+    );
+    assert.ok(
+      result.recommended.blastRadiusReduction > 0,
+    );
+
+    const noOps = result.candidates.filter(
+      (candidate) => candidate.targetEdgeId !== "g3",
+    );
+
+    assert.equal(noOps.length, 4);
+
+    for (const candidate of noOps) {
+      assert.equal(candidate.blastRadiusReduction, 0);
+      assert.equal(candidate.criticalPathReduction, 0);
+      assert.equal(candidate.securityGain, 0);
+    }
+  });
+
   it("rejects invalid candidate limit", () => {
     const engine =
       new AttackPathMitigationEngine();

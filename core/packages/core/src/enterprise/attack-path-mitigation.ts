@@ -128,8 +128,13 @@ function calculateSecurityGain(
 
   const criticalBonus = criticalPathReduction * 10;
 
+  // Only a control that improves something can earn the bonus. Otherwise a
+  // no-op with almost no business impact would rank first.
+  const reducesRisk =
+    blastReduction > 0 || criticalPathReduction > 0;
+
   const sensitivePreservationBonus =
-    sensitiveResourceLoss === 0 ? 8 : 0;
+    reducesRisk && sensitiveResourceLoss === 0 ? 8 : 0;
 
   return Math.max(
     0,
