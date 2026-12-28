@@ -10,6 +10,8 @@ import { ProviderClient } from "./provider-client";
 
 import { ProviderError } from "../errors/provider-error";
 
+import { geminiFinishReason } from "./finish-reason";
+
 import type {
   GeminiGenerateContentResponse,
 } from "./provider-responses";
@@ -64,7 +66,8 @@ export class GeminiProvider extends BaseProvider {
     return this.buildResponse(
       this.name,
       request.model,
-      result.candidates?.[0]?.content?.parts?.[0]?.text ?? "",
+      result.candidates?.[0]?.content?.parts?.[0]?.text,
+      geminiFinishReason(result),
     );
   }
 }

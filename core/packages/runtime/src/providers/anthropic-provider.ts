@@ -10,6 +10,8 @@ import { ProviderClient } from "./provider-client";
 
 import { ProviderError } from "../errors/provider-error";
 
+import { anthropicFinishReason } from "./finish-reason";
+
 import type {
   AnthropicMessagesResponse,
 } from "./provider-responses";
@@ -55,7 +57,8 @@ export class AnthropicProvider extends BaseProvider {
     return this.buildResponse(
       this.name,
       request.model,
-      result.content?.[0]?.text ?? "",
+      result.content?.[0]?.text,
+      anthropicFinishReason(result),
     );
   }
 }
