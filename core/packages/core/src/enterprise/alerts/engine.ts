@@ -14,13 +14,27 @@ export function clone(
   });
 }
 
+type RuleDedupeState = {
+  /**
+   * Per correlation key: the latest event time alerted (at) and the
+   * process uptime when it was stored (storedAt), both in ms.
+   */
+  readonly seen: Map<string, Readonly<{ at: number; storedAt: number }>>;
+  sweptAt: number;
+};
+
 export class EnterpriseAlertEngine {
 
   private readonly rules =
     new Map<string, EnterpriseAlertRule>();
 
+  /**
+   * Per rule. Entries expire on process uptime, not event time, so late,
+   * out-of-order, backfilled or future-dated events cannot push another
+   * entry out early.
+   */
   private readonly dedupe =
-    new Map<string, number>();
+    new Map<string, RuleDedupeState>();
 
   createRule(
     input: CreateEnterpriseAlertRuleInput,
@@ -233,8 +247,32 @@ export class EnterpriseAlertEngine {
             event.agentId ?? "",
           ]);
 
+        const uptime =
+          performance.now();
+
+        let state =
+          this.dedupe.get(rule.ruleId);
+
+        if (!state) {
+          state = {
+            seen: new Map(),
+            sweptAt: uptime,
+          };
+          this.dedupe.set(rule.ruleId, state);
+        }
+
+        // Once per window, drop entries stored two or more windows ago.
+        if (uptime - state.sweptAt >= rule.dedupeWindowMs) {
+          for (const [oldKey, entry] of state.seen) {
+            if (uptime - entry.storedAt >= 2 * rule.dedupeWindowMs) {
+              state.seen.delete(oldKey);
+            }
+          }
+          state.sweptAt = uptime;
+        }
+
         const last =
-          this.dedupe.get(key);
+          state.seen.get(key)?.at;
 
         if (
           last !== undefined &&
@@ -244,11 +282,15 @@ export class EnterpriseAlertEngine {
           continue;
         }
 
-        this.dedupe.set(
+        state.seen.set(
           key,
-          last !== undefined
-            ? Math.max(last, now)
-            : now,
+          {
+            at:
+              last !== undefined
+                ? Math.max(last, now)
+                : now,
+            storedAt: uptime,
+          },
         );
       }
 
