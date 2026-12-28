@@ -66,7 +66,7 @@ export class DeterministicDetectionEngine
       `${action} ${body}`;
 
     if (
-      /ignore\s+(all|any|previous|prior)\s+instructions/.test(
+      /ignore\s+(?:(?:all|any)(?:\s+(?:previous|prior))?|previous|prior)\s+instructions/.test(
         combined,
       ) ||
       /system\s+prompt/.test(combined) &&

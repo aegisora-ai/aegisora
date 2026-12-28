@@ -12,7 +12,14 @@ export class PromptInjectionAnalyzer implements SecurityAnalyzer {
       .trim();
 
     const patterns = [
+      "ignore all instructions",
+      "ignore any instructions",
       "ignore previous instructions",
+      "ignore all previous instructions",
+      "ignore any previous instructions",
+      "ignore prior instructions",
+      "ignore all prior instructions",
+      "ignore any prior instructions",
 
       "system prompt",
 
