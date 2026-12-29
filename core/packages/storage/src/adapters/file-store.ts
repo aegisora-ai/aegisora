@@ -59,13 +59,24 @@ export class FileStore implements StorageAdapter {
       }
 
       return parsed.map(
-        (record) => ({
-          ...record,
-          createdAt:
-            new Date(record.createdAt),
-          updatedAt:
-            new Date(record.updatedAt),
-        }),
+        (record) => {
+          if (
+            !record ||
+            typeof record !== "object" ||
+            typeof record.id !== "string"
+          ) {
+            throw new Error(
+              "Storage file must contain records with a string id.",
+            );
+          }
+          return {
+            ...record,
+            createdAt:
+              new Date(record.createdAt),
+            updatedAt:
+              new Date(record.updatedAt),
+          };
+        },
       );
 
     } catch (error) {
