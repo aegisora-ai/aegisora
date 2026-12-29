@@ -186,6 +186,7 @@ export class EnterpriseGovernanceOrchestrator {
       );
       if (
         existing &&
+        (this.alerts.get(match.ruleId)?.dedupeWindowMs ?? 0) > 0 &&
         existing.traceId === traceId &&
         existing.decisionId === decisionId &&
         existing.executionId === executionId &&
