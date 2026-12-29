@@ -111,7 +111,7 @@ function assertCorrelation(
 }
 
 function buildIncidentId(
-  match: EnterpriseAlertMatch,
+  match: Pick<EnterpriseAlertMatch, "ruleId" | "workspaceId" | "traceId" | "decisionId" | "executionId">,
 ): string {
   return [
     "incident",
@@ -144,9 +144,15 @@ function freezeMetadata(
 
 type ProcessingState = {
   readonly completed: Map<string, string>;
-  readonly blocked: Map<string, "in-flight" | "failed">;
+  readonly inFlight: Set<string>;
+  readonly failed: Set<string>;
   readonly webhookRequests: Map<string, { comparable: boolean; value: unknown }>;
 };
+
+type WebhookRequest = readonly [
+  string | undefined, string | undefined, string | undefined,
+  EnterpriseWebhookEventType | undefined, Readonly<Record<string, unknown>> | undefined,
+];
 
 // The incident ledger outlives individual orchestrators and owns their state.
 const processingStates = new WeakMap<EnterpriseIncidentLedger, ProcessingState>();
@@ -163,7 +169,8 @@ export class EnterpriseGovernanceOrchestrator {
   ) {
     const state = processingStates.get(incidents) ?? {
       completed: new Map<string, string>(),
-      blocked: new Map<string, "in-flight" | "failed">(),
+      inFlight: new Set<string>(),
+      failed: new Set<string>(),
       webhookRequests: new Map<string, { comparable: boolean; value: unknown }>(),
     };
     processingStates.set(incidents, state);
@@ -175,58 +182,99 @@ export class EnterpriseGovernanceOrchestrator {
   ): Promise<EnterpriseGovernanceOrchestratorResult> {
     assertCorrelation(input.event);
 
-    const event = input.event;
+    const event = {
+      ...input.event,
+      ...(input.event.occurredAt !== undefined
+        ? { occurredAt: new Date(input.event.occurredAt.getTime()) }
+        : {}),
+    };
     // The alert engine treats source and audit identity as distinct inputs.
     const key = JSON.stringify([
       event.workspaceId, event.traceId, event.decisionId, event.executionId,
       event.evidenceId, event.agentId, event.source, event.auditId ?? "",
     ]);
-    const status = this.processing.blocked.get(key);
-    if (status) {
-      throw new Error(`[ENFORCEMENT:BLOCK] Governance processing is ${status} for this correlation.`);
+    if (this.processing.inFlight.has(key)) {
+      throw new Error("[ENFORCEMENT:BLOCK] Governance processing is in-flight for this correlation.");
     }
 
-    const webhookRequest = [
+    const webhookRequest: WebhookRequest = [
       input.webhookId, input.deliveryId, input.idempotencyKey,
       input.webhookEventType, input.webhookMetadata,
     ];
-    const previous = this.processing.webhookRequests.get(key);
-    if (previous && (!previous.comparable || !isDeepStrictEqual(previous.value, webhookRequest))) {
+    let hasNewRule = false;
+    const newIncidentIds: string[] = [];
+    let hasDifferentWork = false;
+    let hasMatchingWork = false;
+    for (const rule of this.alerts.matchingRules(event)) {
+      const incidentId = buildIncidentId({ ...event, ruleId: rule.ruleId });
+      const existing = this.incidents.get(incidentId);
+      if (!existing) {
+        hasNewRule = true;
+        newIncidentIds.push(incidentId);
+        continue;
+      }
+      if (this.processing.failed.has(incidentId)) {
+        throw new Error("[ENFORCEMENT:BLOCK] Governance processing is failed for this incident.");
+      }
+      if (
+        rule.dedupeWindowMs <= 0 ||
+        this.processing.completed.get(incidentId) !== key ||
+        existing.workspaceId !== event.workspaceId
+      ) {
+        throw new Error(`Enterprise incident already exists: ${incidentId}`);
+      }
+      const previous = this.processing.webhookRequests.get(incidentId);
+      if (previous?.comparable && isDeepStrictEqual(previous.value, webhookRequest)) {
+        hasMatchingWork = true;
+      } else {
+        hasDifferentWork = true;
+      }
+    }
+    if (hasDifferentWork && !hasNewRule && !hasMatchingWork) {
       throw new Error("[ENFORCEMENT:BLOCK] Governance replay has different or unverifiable webhook work.");
     }
 
     let snapshot: { comparable: boolean; value: unknown };
+    let work: WebhookRequest;
     try {
       // V8 serialization copies typed-array contents even when their source
       // uses shared memory. Direct shared buffers that cannot be serialized
       // are treated as unverifiable by the catch below.
-      snapshot = { comparable: true, value: deserialize(serialize(webhookRequest)) };
+      const serialized = serialize(webhookRequest);
+      snapshot = { comparable: true, value: deserialize(serialized) };
+      // Keep the execution copy separate from the private comparison copy.
+      work = deserialize(serialized) as WebhookRequest;
+      if (!isDeepStrictEqual(snapshot.value, webhookRequest)) {
+        throw new Error("Webhook work cannot be copied without changing it.");
+      }
     } catch {
-      // Non-cloneable metadata may still be processed, but its replay cannot
-      // be safely compared and must not be silently accepted.
-      snapshot = { comparable: false, value: undefined };
+      // Reject before alert evaluation or side effects if the request cannot
+      // be copied faithfully for both execution and replay comparison.
+      throw new Error("[ENFORCEMENT:BLOCK] Governance webhook work is unverifiable.");
     }
 
-    this.processing.blocked.set(key, "in-flight");
+    this.processing.inFlight.add(key);
     try {
-      const result = await this.processValidated(input, key);
-      if (result.incidents.length > 0 && !previous) {
-        this.processing.webhookRequests.set(key, snapshot);
+      const stableInput: EnterpriseGovernanceOrchestratorInput = {
+        ...input,
+        event,
+        webhookId: work[0], deliveryId: work[1], idempotencyKey: work[2],
+        webhookEventType: work[3], webhookMetadata: work[4],
+      };
+      const result = await this.processValidated(stableInput, key, snapshot);
+      if (newIncidentIds.some((incidentId) => this.processing.completed.get(incidentId) !== key)) {
+        throw new Error("[ENFORCEMENT:BLOCK] New governance work was not processed.");
       }
-      this.processing.blocked.delete(key);
       return result;
-    } catch (error) {
-      // Alert evaluation and downstream operations can have partial effects.
-      // Keep retries fail-closed for the lifetime of this incident ledger;
-      // this orchestrator has no safe automatic reconciliation mechanism.
-      this.processing.blocked.set(key, "failed");
-      throw error;
+    } finally {
+      this.processing.inFlight.delete(key);
     }
   }
 
   private async processValidated(
     input: EnterpriseGovernanceOrchestratorInput,
     eventKey: string,
+    webhookSnapshot: { comparable: boolean; value: unknown },
   ): Promise<EnterpriseGovernanceOrchestratorResult> {
     const matches =
       this.alerts.evaluate(input.event);
@@ -333,6 +381,10 @@ export class EnterpriseGovernanceOrchestrator {
               riskScore,
             }),
         });
+
+      // A created incident is durable in this ledger even if a later step
+      // fails. Retain its failure marker until every downstream step succeeds.
+      this.processing.failed.add(incidentId);
 
       createdIncidents.push(
         incident,
@@ -480,6 +532,8 @@ export class EnterpriseGovernanceOrchestrator {
       }
 
       this.processing.completed.set(incidentId, eventKey);
+      this.processing.webhookRequests.set(incidentId, webhookSnapshot);
+      this.processing.failed.delete(incidentId);
     }
 
     return Object.freeze({

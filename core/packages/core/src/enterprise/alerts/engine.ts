@@ -164,6 +164,18 @@ export class EnterpriseAlertEngine {
     );
   }
 
+  /** Return rules that match an event without changing deduplication state. */
+  matchingRules(event: EnterpriseAlertEvent): readonly EnterpriseAlertRule[] {
+    return Object.freeze(Array.from(this.rules.values()).filter((rule) =>
+      rule.enabled &&
+      rule.workspaceId === event.workspaceId &&
+      rule.source === event.source &&
+      (rule.requiredDecision === undefined || rule.requiredDecision === event.decision) &&
+      (rule.minRiskScore === undefined ||
+        (event.riskScore !== undefined && !(event.riskScore < rule.minRiskScore)))
+    ));
+  }
+
   /**
    * For each rule, at most once per its window, drop entries stored two or
    * more windows ago. Covers every rule, so a rule that stops receiving
@@ -218,49 +230,8 @@ export class EnterpriseAlertEngine {
 
     for (
       const rule
-      of this.rules.values()
+      of this.matchingRules(event)
     ) {
-
-      if (!rule.enabled) {
-        continue;
-      }
-
-      if (
-        rule.workspaceId !==
-        event.workspaceId
-      ) {
-        continue;
-      }
-
-      if (
-        rule.source !==
-        event.source
-      ) {
-        continue;
-      }
-
-      if (
-        rule.requiredDecision !==
-          undefined &&
-        rule.requiredDecision !==
-          event.decision
-      ) {
-        continue;
-      }
-
-      if (
-        rule.minRiskScore !==
-          undefined &&
-        (
-          event.riskScore ===
-            undefined ||
-          event.riskScore <
-            rule.minRiskScore
-        )
-      ) {
-        continue;
-      }
-
       if (
         rule.dedupeWindowMs > 0
       ) {

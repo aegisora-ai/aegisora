@@ -490,15 +490,16 @@ test("a replay with the same webhook work is accepted, but changed metadata is r
   await assert.rejects(fixture.orchestrator.process(input), /different or unverifiable webhook/);
 });
 
-test("non-cloneable webhook metadata cannot be silently accepted on replay", async () => {
+test("non-cloneable webhook metadata is rejected before side effects", async () => {
   const fixture = createFixture(1_000);
   const input = {
     event: makeEvent(), webhookId: "15d-webhook", deliveryId: "15d-delivery",
     idempotencyKey: "15d-idempotency", webhookEventType: "incident.created" as const,
     webhookMetadata: { callback: () => {} },
   };
-  await fixture.orchestrator.process(input);
-  await assert.rejects(fixture.orchestrator.process(input), /different or unverifiable webhook/);
+  await assert.rejects(fixture.orchestrator.process(input), /webhook work is unverifiable/);
+  assert.equal(fixture.incidents.listForWorkspace("workspace-a").length, 0);
+  assert.equal(fixture.realtimeEvents.length, 0);
 });
 
 test("distinct alert sources can request different webhook work for the same correlation", async () => {
@@ -517,6 +518,73 @@ test("distinct alert sources can request different webhook work for the same cor
   assert.equal(result.incidents.length, 1);
   assert.equal(result.incidents[0]?.metadata.alertRuleId, "risk-rule");
   assert.equal(result.webhookDeliveryId, "15d-delivery");
+});
+
+test("a higher-risk event can trigger a new rule with different webhook work", async (t) => {
+  let uptime = 0;
+  t.mock.method(performance, "now", () => uptime);
+  const fixture = createFixture(1_000);
+  fixture.alerts.createRule({
+    ruleId: "higher-risk", workspaceId: "workspace-a", name: "Higher risk",
+    description: "Escalated risk", source: "decision", severity: "HIGH",
+    minRiskScore: 96, dedupeWindowMs: 1_000,
+  });
+  const event = makeEvent({ riskScore: 85 });
+  await fixture.orchestrator.process({ event });
+  const input = {
+    event: { ...event, riskScore: 99 }, webhookId: "15d-webhook",
+    deliveryId: "15d-delivery", idempotencyKey: "15d-idempotency",
+    webhookEventType: "incident.created" as const,
+  };
+  const result = await fixture.orchestrator.process(input);
+  assert.equal(result.incidents.length, 1);
+  assert.equal(result.incidents[0]?.metadata.alertRuleId, "higher-risk");
+  assert.equal(result.webhookDeliveryId, "15d-delivery");
+  assert.equal((await fixture.orchestrator.process(input)).incidents.length, 0);
+  uptime = 2_000;
+  assert.equal((await fixture.orchestrator.process(input)).incidents.length, 0);
+});
+
+test("rejected incident collisions do not leave an unbounded failure map", async () => {
+  const fixture = createFixture(1_000);
+  const event = makeEvent();
+  await fixture.orchestrator.process({ event });
+  for (let i = 0; i < 500; i++) {
+    await assert.rejects(fixture.orchestrator.process({
+      event: { ...event, evidenceId: `different-evidence-${i}` },
+    }), /incident already exists/i);
+  }
+  const state = (fixture.orchestrator as unknown as {
+    processing: { inFlight: Set<string>; failed: Set<string> };
+  }).processing;
+  assert.equal(fixture.incidents.listForWorkspace("workspace-a").length, 1);
+  assert.equal(state.inFlight.size, 0);
+  assert.equal(state.failed.size, 0);
+});
+
+test("incident creation failure cannot turn into a successful deduped retry", async (t) => {
+  let uptime = 0;
+  t.mock.method(performance, "now", () => uptime);
+  const fixture = createFixture(1_000);
+  const create = t.mock.method(fixture.incidents, "create", () => { throw new Error("create unavailable"); });
+  const event = makeEvent({ occurredAt: new Date("2026-01-01T00:00:00Z") });
+  await assert.rejects(fixture.orchestrator.process({ event }), /create unavailable/);
+  create.mock.restore();
+  await assert.rejects(fixture.orchestrator.process({ event }), /work was not processed/);
+  uptime = 2_000;
+  assert.equal((await fixture.orchestrator.process({ event })).incidents.length, 1);
+});
+
+test("a deduped missing incident cannot be hidden by another newly created incident", async () => {
+  const fixture = createFixture(1_000);
+  const event = makeEvent();
+  fixture.alerts.evaluate(event);
+  fixture.alerts.createRule({
+    ruleId: "new-rule", workspaceId: "workspace-a", name: "New rule",
+    description: "New match", source: "decision", severity: "HIGH", dedupeWindowMs: 1_000,
+  });
+  await assert.rejects(fixture.orchestrator.process({ event }), /work was not processed/);
+  assert.equal(fixture.incidents.listForWorkspace("workspace-a").length, 1);
 });
 
 test("a distinct audit event cannot be silently treated as the completed incident", async () => {
@@ -543,15 +611,15 @@ test("shared-memory webhook metadata cannot change the saved comparison", async 
   await assert.rejects(fixture.orchestrator.process(input), /different or unverifiable webhook/);
 });
 
-test("a direct shared buffer is treated as unverifiable on replay", async () => {
+test("a direct shared buffer is rejected before side effects", async () => {
   const fixture = createFixture(1_000);
   const input = {
     event: makeEvent(), webhookId: "15d-webhook", deliveryId: "15d-delivery",
     idempotencyKey: "15d-idempotency", webhookEventType: "incident.created" as const,
     webhookMetadata: { data: new SharedArrayBuffer(1) },
   };
-  await fixture.orchestrator.process(input);
-  await assert.rejects(fixture.orchestrator.process(input), /different or unverifiable webhook/);
+  await assert.rejects(fixture.orchestrator.process(input), /webhook work is unverifiable/);
+  assert.equal(fixture.incidents.listForWorkspace("workspace-a").length, 0);
 });
 
 test("failure for one alert source does not block another source", async (t) => {
@@ -607,6 +675,46 @@ test("a concurrent replay cannot report success while publication is pending", a
     release();
   }
   assert.equal((await first).incidents.length, 1);
+});
+
+test("webhook work uses the request snapshot across an asynchronous publication", async (t) => {
+  const fixture = createFixture(1_000);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  t.mock.method(fixture.realtime, "publish", async () => { await pending; });
+  const metadata = { nested: { category: "original" } };
+  const input = {
+    event: makeEvent(), webhookId: "15d-webhook", deliveryId: "15d-delivery",
+    idempotencyKey: "15d-idempotency", webhookEventType: "incident.created" as const,
+    webhookMetadata: metadata,
+  };
+  const first = fixture.orchestrator.process(input);
+  input.deliveryId = "changed-delivery";
+  metadata.nested.category = "changed";
+  release();
+  const result = await first;
+  assert.equal(result.webhookDeliveryId, "15d-delivery");
+  const delivery = fixture.webhooks.getDeliveryForWorkspace("workspace-a", "15d-delivery");
+  assert.deepEqual(delivery?.metadata, { nested: { category: "original" } });
+  assert.equal(fixture.webhooks.getDeliveryForWorkspace("workspace-a", "changed-delivery"), undefined);
+});
+
+test("later matches use the original event across asynchronous publication", async (t) => {
+  const fixture = createFixture(1_000);
+  fixture.alerts.createRule({
+    ruleId: "second-rule", workspaceId: "workspace-a", name: "Second rule",
+    description: "Second match", source: "decision", severity: "HIGH", dedupeWindowMs: 1_000,
+  });
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  t.mock.method(fixture.realtime, "publish", async () => { await pending; });
+  const event = makeEvent();
+  const first = fixture.orchestrator.process({ event });
+  event.riskScore = 1;
+  release();
+  const result = await first;
+  assert.equal(result.incidents.length, 2);
+  assert.equal(result.incidents[1]?.metadata.riskScore, 95);
 });
 
 test("replaying an expired alert skips its existing incident and processes new matches", async (t) => {
