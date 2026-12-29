@@ -28,6 +28,8 @@ The service listens on `http://127.0.0.1:8000`. Keep this terminal running and u
 
 ## Check health
 
+In Windows PowerShell 5.1, run `curl.exe -s http://127.0.0.1:8000/health` because `curl` is an alias for `Invoke-WebRequest`.
+
 ```bash
 curl -s http://127.0.0.1:8000/health
 ```
@@ -59,6 +61,13 @@ The request body has three required fields and two optional ones:
 curl -s -X POST http://127.0.0.1:8000/intercept \
   -H 'Content-Type: application/json' \
   -d '{"tenant_id":"tenant-demo","tool":"search","action":"execute","request_id":"doc-allow-001"}'
+```
+
+In PowerShell, use `Invoke-RestMethod` to send the JSON body without Bash line continuations.
+
+```powershell
+$request = @{ tenant_id = 'tenant-demo'; tool = 'search'; action = 'execute'; request_id = 'doc-allow-001' }
+Invoke-RestMethod -Uri 'http://127.0.0.1:8000/intercept' -Method Post -ContentType 'application/json' -Body ($request | ConvertTo-Json -Compress)
 ```
 
 ```json
