@@ -177,6 +177,24 @@ export class EnterpriseGovernanceOrchestrator {
       const incidentId =
         buildIncidentId(match);
 
+      // A dedupe entry can expire while its incident remains in the ledger.
+      // Treat the same correlation as an already processed match, while
+      // leaving conflicting identities to the ledger's duplicate-ID check.
+      const existing = this.incidents.getForWorkspace(
+        match.workspaceId,
+        incidentId,
+      );
+      if (
+        existing &&
+        existing.traceId === traceId &&
+        existing.decisionId === decisionId &&
+        existing.executionId === executionId &&
+        existing.evidenceId === evidenceId &&
+        existing.agentId === agentId
+      ) {
+        continue;
+      }
+
       const incidentAuditId =
         buildAuditId(
           traceId,

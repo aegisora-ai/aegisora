@@ -22,7 +22,7 @@ import {
   EnterpriseAuditLedger,
 } from "../src/enterprise/audit";
 
-function createFixture() {
+function createFixture(dedupeWindowMs = 0) {
   const alerts =
     new EnterpriseAlertEngine();
 
@@ -52,7 +52,7 @@ function createFixture() {
       "BLOCK",
 
     dedupeWindowMs:
-      0,
+      dedupeWindowMs,
   });
 
   const incidents =
@@ -424,6 +424,35 @@ test(
     );
   },
 );
+
+test("replaying an expired alert skips its existing incident and processes new matches", async (t) => {
+  let uptime = 0;
+  t.mock.method(performance, "now", () => uptime);
+  const fixture = createFixture(1_000);
+  const event = makeEvent({ occurredAt: new Date("2026-01-01T00:00:00Z") });
+
+  const first = await fixture.orchestrator.process({ event });
+  assert.equal(first.incidents.length, 1);
+
+  fixture.alerts.createRule({
+    ruleId: "new-rule",
+    workspaceId: "workspace-a",
+    name: "New rule",
+    description: "Matches the replay alongside the existing rule",
+    source: "decision",
+    severity: "HIGH",
+    dedupeWindowMs: 1_000,
+  });
+  uptime = 2_000;
+
+  const replay = await fixture.orchestrator.process({ event });
+  assert.equal(replay.matches.length, 2);
+  assert.equal(replay.incidents.length, 1);
+  assert.equal(replay.incidents[0]?.metadata.alertRuleId, "new-rule");
+  assert.equal(fixture.incidents.listForWorkspace("workspace-a").length, 2);
+  assert.equal(fixture.audit.listForWorkspace("workspace-a").length, 2);
+  assert.equal(fixture.realtimeEvents.length, 2);
+});
 
 console.log(
   "15D governance orchestration tests loaded.",
