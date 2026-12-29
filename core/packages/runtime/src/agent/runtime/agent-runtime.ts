@@ -42,6 +42,7 @@ import { createApprovalController } from "../../approval/approval-controller";
 import type { RuntimeApprovalController } from "../../approval/approval-controller";
 import type { ApproverVerifier } from "../../approval/approver-auth";
 import { ProviderExecutionGateway } from "../../providers";
+import type { ProviderName } from "../../providers";
 import { CollaborationManager } from "../../collaboration";
 
 import {
@@ -79,6 +80,23 @@ export interface AgentExecutionResponse {
 export interface AgentRuntimeOptions {
   readonly enterpriseApprovalConfig?: EnterpriseApprovalRuntimeConfig;
   readonly approvalStore?: ApprovalStore;
+}
+
+function readOptionalNonEmptyString(
+  options: Record<string, unknown> | undefined,
+  field: "provider" | "model",
+): string | undefined {
+  const value = options?.[field];
+
+  if (value === undefined) {
+    return undefined;
+  }
+
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new Error(`Agent ${field} must be a non-empty string.`);
+  }
+
+  return value.trim();
 }
 
 /**
@@ -235,13 +253,17 @@ export class AgentRuntime {
   }
 
   create(id: string, config?: unknown) {
+    const options =
+      config && typeof config === "object"
+        ? (config as Record<string, unknown>)
+        : undefined;
+
     const agent = new Agent({
       id,
       name: id,
-      metadata:
-        config && typeof config === "object"
-          ? (config as Record<string, unknown>)
-          : undefined,
+      metadata: options,
+      provider: readOptionalNonEmptyString(options, "provider") as ProviderName | undefined,
+      model: readOptionalNonEmptyString(options, "model"),
     });
     this.context.lifecycle.create(agent);
 

@@ -207,7 +207,7 @@ private async executeStep(
       reasoning = step.pendingAuthorization.reasoning;
       toolInput = step.pendingAuthorization.toolInput;
     } else {
-      providerName = "openai";
+      providerName = agent.provider ?? "openai";
 
       const providerResponse =
         await this.providerGateway.generate({
@@ -218,6 +218,7 @@ private async executeStep(
 
           request: {
             prompt: step.description,
+            ...(agent.model !== undefined ? { model: agent.model } : {}),
           },
 
           metadata: {

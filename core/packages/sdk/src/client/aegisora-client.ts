@@ -1,10 +1,13 @@
 import { AgentRuntime } from "@aegisora/runtime";
+import type { ProviderName } from "@aegisora/runtime";
 
 import { SDKAgent } from "../agent/sdk-agent";
 import { protectTools as importProtectTools } from "../integration/protect-tools";
 
 export interface AgentConfig {
   name: string;
+  provider?: ProviderName;
+  model?: string;
 }
 
 export class AegisoraClient {

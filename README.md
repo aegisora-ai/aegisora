@@ -160,6 +160,17 @@ Connect lets an agent use a real tool under the execution boundary. Search and r
 
 Adapters in the runtime source: OpenAI, Anthropic, Gemini and Groq.
 
+Choose the provider and model for `agent.run()` when creating the agent. OpenAI and its default model are used when they are omitted, and the gateway still applies enforcement to every provider.
+
+```js
+const client = new AegisoraClient();
+const agent = client.agent({
+  name: "support",
+  provider: "groq",
+  model: "openai/gpt-oss-20b",
+});
+```
+
 Verified against the real APIs so far: Gemini and Groq. OpenAI and Anthropic were skipped in the live matrix. See the [pilot evidence report](./docs/evidence/PILOT-EVIDENCE-20261020-235739.md).
 
 ## Packages

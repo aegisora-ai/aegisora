@@ -1,7 +1,10 @@
 import { AgentRuntime } from "@aegisora/runtime";
+import type { ProviderName } from "@aegisora/runtime";
 
 export interface SDKAgentConfig {
   name: string;
+  provider?: ProviderName;
+  model?: string;
 }
 
 export class SDKAgent {
@@ -14,7 +17,15 @@ export class SDKAgent {
 
     this.name = config.name;
 
-    this.runtime.createAgent(this.name);
+    const options =
+      config.provider !== undefined || config.model !== undefined
+        ? {
+            ...(config.provider !== undefined ? { provider: config.provider } : {}),
+            ...(config.model !== undefined ? { model: config.model } : {}),
+          }
+        : undefined;
+
+    this.runtime.createAgent(this.name, options);
   }
 
   /**
