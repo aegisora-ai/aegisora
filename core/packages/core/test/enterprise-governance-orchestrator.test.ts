@@ -501,6 +501,75 @@ test("non-cloneable webhook metadata cannot be silently accepted on replay", asy
   await assert.rejects(fixture.orchestrator.process(input), /different or unverifiable webhook/);
 });
 
+test("distinct alert sources can request different webhook work for the same correlation", async () => {
+  const fixture = createFixture(1_000);
+  fixture.alerts.createRule({
+    ruleId: "risk-rule", workspaceId: "workspace-a", name: "Risk rule",
+    description: "Risk event", source: "risk", severity: "HIGH", dedupeWindowMs: 1_000,
+  });
+  const event = makeEvent();
+  await fixture.orchestrator.process({ event });
+  const result = await fixture.orchestrator.process({
+    event: { ...event, source: "risk" }, webhookId: "15d-webhook",
+    deliveryId: "15d-delivery", idempotencyKey: "15d-idempotency",
+    webhookEventType: "incident.created",
+  });
+  assert.equal(result.incidents.length, 1);
+  assert.equal(result.incidents[0]?.metadata.alertRuleId, "risk-rule");
+  assert.equal(result.webhookDeliveryId, "15d-delivery");
+});
+
+test("a distinct audit event cannot be silently treated as the completed incident", async () => {
+  const fixture = createFixture(1_000);
+  const event = makeEvent({ auditId: "first-audit" });
+  await fixture.orchestrator.process({ event });
+  await assert.rejects(
+    fixture.orchestrator.process({ event: { ...event, auditId: "second-audit" } }),
+    /incident already exists/i,
+  );
+});
+
+test("shared-memory webhook metadata cannot change the saved comparison", async () => {
+  const fixture = createFixture(1_000);
+  const bytes = new Uint8Array(new SharedArrayBuffer(1));
+  const input = {
+    event: makeEvent(), webhookId: "15d-webhook", deliveryId: "15d-delivery",
+    idempotencyKey: "15d-idempotency", webhookEventType: "incident.created" as const,
+    webhookMetadata: { nested: new Map([["bytes", bytes]]) },
+  };
+  await fixture.orchestrator.process(input);
+  assert.equal((await fixture.orchestrator.process(input)).incidents.length, 0);
+  bytes[0] = 7;
+  await assert.rejects(fixture.orchestrator.process(input), /different or unverifiable webhook/);
+});
+
+test("a direct shared buffer is treated as unverifiable on replay", async () => {
+  const fixture = createFixture(1_000);
+  const input = {
+    event: makeEvent(), webhookId: "15d-webhook", deliveryId: "15d-delivery",
+    idempotencyKey: "15d-idempotency", webhookEventType: "incident.created" as const,
+    webhookMetadata: { data: new SharedArrayBuffer(1) },
+  };
+  await fixture.orchestrator.process(input);
+  await assert.rejects(fixture.orchestrator.process(input), /different or unverifiable webhook/);
+});
+
+test("failure for one alert source does not block another source", async (t) => {
+  const fixture = createFixture(1_000);
+  fixture.alerts.createRule({
+    ruleId: "risk-rule", workspaceId: "workspace-a", name: "Risk rule",
+    description: "Risk event", source: "risk", severity: "HIGH", dedupeWindowMs: 1_000,
+  });
+  let calls = 0;
+  t.mock.method(fixture.realtime, "publish", async () => {
+    if (++calls === 1) throw new Error("publication unavailable");
+  });
+  const event = makeEvent();
+  await assert.rejects(fixture.orchestrator.process({ event }), /publication unavailable/);
+  const result = await fixture.orchestrator.process({ event: { ...event, source: "risk" } });
+  assert.equal(result.incidents[0]?.metadata.alertRuleId, "risk-rule");
+});
+
 test("failed audit or webhook creation cannot become a successful replay", async (t) => {
   let uptime = 0;
   t.mock.method(performance, "now", () => uptime);

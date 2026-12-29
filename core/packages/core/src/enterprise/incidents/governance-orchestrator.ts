@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { deserialize, serialize } from "node:v8";
 
 import {
   EnterpriseAlertEngine,
@@ -142,7 +143,7 @@ function freezeMetadata(
 }
 
 type ProcessingState = {
-  readonly completed: Set<string>;
+  readonly completed: Map<string, string>;
   readonly blocked: Map<string, "in-flight" | "failed">;
   readonly webhookRequests: Map<string, { comparable: boolean; value: unknown }>;
 };
@@ -161,7 +162,7 @@ export class EnterpriseGovernanceOrchestrator {
     private readonly audit: EnterpriseAuditLedger,
   ) {
     const state = processingStates.get(incidents) ?? {
-      completed: new Set<string>(),
+      completed: new Map<string, string>(),
       blocked: new Map<string, "in-flight" | "failed">(),
       webhookRequests: new Map<string, { comparable: boolean; value: unknown }>(),
     };
@@ -175,9 +176,10 @@ export class EnterpriseGovernanceOrchestrator {
     assertCorrelation(input.event);
 
     const event = input.event;
+    // The alert engine treats source and audit identity as distinct inputs.
     const key = JSON.stringify([
       event.workspaceId, event.traceId, event.decisionId, event.executionId,
-      event.evidenceId, event.agentId,
+      event.evidenceId, event.agentId, event.source, event.auditId ?? "",
     ]);
     const status = this.processing.blocked.get(key);
     if (status) {
@@ -195,7 +197,10 @@ export class EnterpriseGovernanceOrchestrator {
 
     let snapshot: { comparable: boolean; value: unknown };
     try {
-      snapshot = { comparable: true, value: structuredClone(webhookRequest) };
+      // V8 serialization copies typed-array contents even when their source
+      // uses shared memory. Direct shared buffers that cannot be serialized
+      // are treated as unverifiable by the catch below.
+      snapshot = { comparable: true, value: deserialize(serialize(webhookRequest)) };
     } catch {
       // Non-cloneable metadata may still be processed, but its replay cannot
       // be safely compared and must not be silently accepted.
@@ -204,7 +209,7 @@ export class EnterpriseGovernanceOrchestrator {
 
     this.processing.blocked.set(key, "in-flight");
     try {
-      const result = await this.processValidated(input);
+      const result = await this.processValidated(input, key);
       if (result.incidents.length > 0 && !previous) {
         this.processing.webhookRequests.set(key, snapshot);
       }
@@ -221,6 +226,7 @@ export class EnterpriseGovernanceOrchestrator {
 
   private async processValidated(
     input: EnterpriseGovernanceOrchestratorInput,
+    eventKey: string,
   ): Promise<EnterpriseGovernanceOrchestratorResult> {
     const matches =
       this.alerts.evaluate(input.event);
@@ -262,7 +268,7 @@ export class EnterpriseGovernanceOrchestrator {
       );
       if (
         existing &&
-        this.processing.completed.has(incidentId) &&
+        this.processing.completed.get(incidentId) === eventKey &&
         (this.alerts.get(match.ruleId)?.dedupeWindowMs ?? 0) > 0 &&
         existing.traceId === traceId &&
         existing.decisionId === decisionId &&
@@ -473,7 +479,7 @@ export class EnterpriseGovernanceOrchestrator {
           delivery.deliveryId;
       }
 
-      this.processing.completed.add(incidentId);
+      this.processing.completed.set(incidentId, eventKey);
     }
 
     return Object.freeze({
