@@ -117,3 +117,18 @@ test("a short-window rule does not expire a long-window rule's entries", (t) => 
   // Only the short-window rule has forgotten the key.
   assert.equal(alerts(engine, "trace-both", START), 1);
 });
+
+test("an idle rule's entries are removed by events for other rules", (t) => {
+  const advance = mockUptime(t);
+  const engine = makeEngine();
+
+  assert.equal(alerts(engine, "trace-idle", START), 1);
+  advance(2 * WINDOW_MS);
+  // No rule matches this event, but it still runs the cleanup.
+  assert.equal(
+    alerts(engine, "trace-other", START, { workspaceId: "workspace-b" }),
+    0,
+  );
+
+  assert.equal(entryCount(engine), 0);
+});

@@ -20,6 +20,7 @@ type RuleDedupeState = {
    * process uptime when it was stored (storedAt), both in ms.
    */
   readonly seen: Map<string, Readonly<{ at: number; storedAt: number }>>;
+  readonly windowMs: number;
   sweptAt: number;
 };
 
@@ -163,6 +164,29 @@ export class EnterpriseAlertEngine {
     );
   }
 
+  /**
+   * For each rule, at most once per its window, drop entries stored two or
+   * more windows ago. Covers every rule, so a rule that stops receiving
+   * events is still cleaned up.
+   */
+  private sweepExpired(
+    uptime: number,
+  ): void {
+    for (const state of this.dedupe.values()) {
+      if (uptime - state.sweptAt < state.windowMs) {
+        continue;
+      }
+
+      for (const [key, entry] of state.seen) {
+        if (uptime - entry.storedAt >= 2 * state.windowMs) {
+          state.seen.delete(key);
+        }
+      }
+
+      state.sweptAt = uptime;
+    }
+  }
+
   evaluate(
     event: EnterpriseAlertEvent,
   ): readonly EnterpriseAlertMatch[] {
@@ -183,6 +207,11 @@ export class EnterpriseAlertEngine {
       event.occurredAt !== undefined
         ? event.occurredAt.getTime()
         : Date.now();
+
+    const uptime =
+      performance.now();
+
+    this.sweepExpired(uptime);
 
     const matches:
       EnterpriseAlertMatch[] = [];
@@ -247,28 +276,16 @@ export class EnterpriseAlertEngine {
             event.agentId ?? "",
           ]);
 
-        const uptime =
-          performance.now();
-
         let state =
           this.dedupe.get(rule.ruleId);
 
         if (!state) {
           state = {
             seen: new Map(),
+            windowMs: rule.dedupeWindowMs,
             sweptAt: uptime,
           };
           this.dedupe.set(rule.ruleId, state);
-        }
-
-        // Once per window, drop entries stored two or more windows ago.
-        if (uptime - state.sweptAt >= rule.dedupeWindowMs) {
-          for (const [oldKey, entry] of state.seen) {
-            if (uptime - entry.storedAt >= 2 * rule.dedupeWindowMs) {
-              state.seen.delete(oldKey);
-            }
-          }
-          state.sweptAt = uptime;
         }
 
         const last =
