@@ -132,20 +132,64 @@ function freezeMetadata(
   });
 }
 
+type ProcessingState = {
+  readonly completed: Set<string>;
+  readonly blocked: Map<string, "in-flight" | "failed">;
+};
+
+// The incident ledger outlives individual orchestrators and owns their state.
+const processingStates = new WeakMap<EnterpriseIncidentLedger, ProcessingState>();
+
 export class EnterpriseGovernanceOrchestrator {
+  private readonly processing: ProcessingState;
+
   constructor(
     private readonly alerts: EnterpriseAlertEngine,
     private readonly incidents: EnterpriseIncidentLedger,
     private readonly webhooks: EnterpriseWebhookGovernance,
     private readonly realtime: EnterpriseRealtimeBus,
     private readonly audit: EnterpriseAuditLedger,
-  ) {}
+  ) {
+    const state = processingStates.get(incidents) ?? {
+      completed: new Set<string>(),
+      blocked: new Map<string, "in-flight" | "failed">(),
+    };
+    processingStates.set(incidents, state);
+    this.processing = state;
+  }
 
   async process(
     input: EnterpriseGovernanceOrchestratorInput,
   ): Promise<EnterpriseGovernanceOrchestratorResult> {
     assertCorrelation(input.event);
 
+    const event = input.event;
+    const key = JSON.stringify([
+      event.workspaceId, event.traceId, event.decisionId, event.executionId,
+      event.evidenceId, event.agentId,
+    ]);
+    const status = this.processing.blocked.get(key);
+    if (status) {
+      throw new Error(`[ENFORCEMENT:BLOCK] Governance processing is ${status} for this correlation.`);
+    }
+
+    this.processing.blocked.set(key, "in-flight");
+    try {
+      const result = await this.processValidated(input);
+      this.processing.blocked.delete(key);
+      return result;
+    } catch (error) {
+      // Alert evaluation and downstream operations can have partial effects.
+      // Keep retries fail-closed for the lifetime of this incident ledger;
+      // this orchestrator has no safe automatic reconciliation mechanism.
+      this.processing.blocked.set(key, "failed");
+      throw error;
+    }
+  }
+
+  private async processValidated(
+    input: EnterpriseGovernanceOrchestratorInput,
+  ): Promise<EnterpriseGovernanceOrchestratorResult> {
     const matches =
       this.alerts.evaluate(input.event);
 
@@ -186,6 +230,7 @@ export class EnterpriseGovernanceOrchestrator {
       );
       if (
         existing &&
+        this.processing.completed.has(incidentId) &&
         (this.alerts.get(match.ruleId)?.dedupeWindowMs ?? 0) > 0 &&
         existing.traceId === traceId &&
         existing.decisionId === decisionId &&
@@ -395,6 +440,8 @@ export class EnterpriseGovernanceOrchestrator {
         webhookDeliveryId =
           delivery.deliveryId;
       }
+
+      this.processing.completed.add(incidentId);
     }
 
     return Object.freeze({

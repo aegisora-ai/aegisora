@@ -22,7 +22,7 @@ import {
   EnterpriseAuditLedger,
 } from "../src/enterprise/audit";
 
-function createFixture(dedupeWindowMs = 0) {
+function createFixture(dedupeWindowMs = 0, failRealtime = false) {
   const alerts =
     new EnterpriseAlertEngine();
 
@@ -92,6 +92,7 @@ function createFixture(dedupeWindowMs = 0) {
   const realtime =
     new EnterpriseRealtimeBus({
       async publish(event) {
+        if (failRealtime) throw new Error("realtime unavailable");
         realtimeEvents.push(
           event,
         );
@@ -424,6 +425,64 @@ test(
     );
   },
 );
+
+test("failed realtime publication cannot become a successful replay", async (t) => {
+  let uptime = 0;
+  t.mock.method(performance, "now", () => uptime);
+  const fixture = createFixture(1_000, true);
+  const event = makeEvent({ occurredAt: new Date("2026-01-01T00:00:00Z") });
+
+  await assert.rejects(fixture.orchestrator.process({ event }), /realtime unavailable/);
+  assert.equal(fixture.incidents.listForWorkspace("workspace-a").length, 1);
+  await assert.rejects(fixture.orchestrator.process({ event }), /processing is failed/);
+  uptime = 2_000;
+  await assert.rejects(fixture.orchestrator.process({ event }), /processing is failed/);
+
+  const anotherOrchestrator = new EnterpriseGovernanceOrchestrator(
+    fixture.alerts, fixture.incidents, fixture.webhooks, fixture.realtime, fixture.audit,
+  );
+  await assert.rejects(anotherOrchestrator.process({ event }), /processing is failed/);
+  assert.equal(fixture.realtimeEvents.length, 0);
+});
+
+test("failed audit or webhook creation cannot become a successful replay", async (t) => {
+  let uptime = 0;
+  t.mock.method(performance, "now", () => uptime);
+  const auditFixture = createFixture(1_000);
+  t.mock.method(auditFixture.audit, "create", () => { throw new Error("audit unavailable"); });
+  const event = makeEvent({ occurredAt: new Date("2026-01-01T00:00:00Z") });
+  await assert.rejects(auditFixture.orchestrator.process({ event }), /audit unavailable/);
+  uptime = 2_000;
+  await assert.rejects(auditFixture.orchestrator.process({ event }), /processing is failed/);
+
+  const webhookFixture = createFixture(1_000);
+  t.mock.method(webhookFixture.webhooks, "createDelivery", () => { throw new Error("webhook unavailable"); });
+  const input = {
+    event,
+    webhookId: "15d-webhook",
+    deliveryId: "15d-delivery",
+    idempotencyKey: "15d-idempotency",
+    webhookEventType: "incident.created" as const,
+  };
+  await assert.rejects(webhookFixture.orchestrator.process(input), /webhook unavailable/);
+  uptime = 4_000;
+  await assert.rejects(webhookFixture.orchestrator.process(input), /processing is failed/);
+});
+
+test("a concurrent replay cannot report success while publication is pending", async (t) => {
+  const fixture = createFixture(1_000);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  t.mock.method(fixture.realtime, "publish", async () => { await pending; });
+  const event = makeEvent();
+  const first = fixture.orchestrator.process({ event });
+  try {
+    await assert.rejects(fixture.orchestrator.process({ event }), /processing is in-flight/);
+  } finally {
+    release();
+  }
+  assert.equal((await first).incidents.length, 1);
+});
 
 test("replaying an expired alert skips its existing incident and processes new matches", async (t) => {
   let uptime = 0;
