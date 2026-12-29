@@ -60,22 +60,21 @@ export class FileStore implements StorageAdapter {
 
       return parsed.map(
         (record) => {
+          const createdAt = new Date(record?.createdAt);
+          const updatedAt = new Date(record?.updatedAt);
           if (
             !record ||
             typeof record !== "object" ||
-            typeof record.id !== "string"
+            typeof record.id !== "string" ||
+            !record.id.trim() ||
+            Number.isNaN(createdAt.getTime()) ||
+            Number.isNaN(updatedAt.getTime())
           ) {
             throw new Error(
-              "Storage file must contain records with a string id.",
+              "Storage file must contain records with a valid id and timestamps.",
             );
           }
-          return {
-            ...record,
-            createdAt:
-              new Date(record.createdAt),
-            updatedAt:
-              new Date(record.updatedAt),
-          };
+          return { ...record, createdAt, updatedAt };
         },
       );
 
