@@ -445,6 +445,62 @@ test("failed realtime publication cannot become a successful replay", async (t) 
   assert.equal(fixture.realtimeEvents.length, 0);
 });
 
+test("invalid event time does not block a corrected event", async () => {
+  const fixture = createFixture(1_000);
+  const event = makeEvent({ occurredAt: new Date("invalid") });
+  await assert.rejects(fixture.orchestrator.process({ event }), /occurredAt must be a valid Date/);
+  const result = await fixture.orchestrator.process({
+    event: { ...event, occurredAt: new Date("2026-01-01T00:00:00Z") },
+  });
+  assert.equal(result.incidents.length, 1);
+});
+
+test("a replay cannot silently add or change webhook work", async (t) => {
+  let uptime = 0;
+  t.mock.method(performance, "now", () => uptime);
+  const fixture = createFixture(1_000);
+  const event = makeEvent({ occurredAt: new Date("2026-01-01T00:00:00Z") });
+  await fixture.orchestrator.process({ event });
+  const withWebhook = {
+    event, webhookId: "15d-webhook", deliveryId: "15d-delivery",
+    idempotencyKey: "15d-idempotency", webhookEventType: "incident.created" as const,
+  };
+  await assert.rejects(fixture.orchestrator.process(withWebhook), /different or unverifiable webhook/);
+  uptime = 2_000;
+  await assert.rejects(fixture.orchestrator.process(withWebhook), /different or unverifiable webhook/);
+  assert.equal(fixture.webhooks.getDeliveryForWorkspace("workspace-a", "15d-delivery"), undefined);
+  assert.equal((await fixture.orchestrator.process({ event })).incidents.length, 0);
+});
+
+test("a replay with the same webhook work is accepted, but changed metadata is rejected", async (t) => {
+  let uptime = 0;
+  t.mock.method(performance, "now", () => uptime);
+  const fixture = createFixture(1_000);
+  const input = {
+    event: makeEvent({ occurredAt: new Date("2026-01-01T00:00:00Z") }),
+    webhookId: "15d-webhook", deliveryId: "15d-delivery",
+    idempotencyKey: "15d-idempotency", webhookEventType: "incident.created" as const,
+    webhookMetadata: { category: "original" },
+  };
+  await fixture.orchestrator.process(input);
+  uptime = 2_000;
+  assert.equal((await fixture.orchestrator.process(input)).incidents.length, 0);
+  await assert.rejects(fixture.orchestrator.process({ ...input, webhookMetadata: { category: "changed" } }), /different or unverifiable webhook/);
+  input.webhookMetadata.category = "mutated";
+  await assert.rejects(fixture.orchestrator.process(input), /different or unverifiable webhook/);
+});
+
+test("non-cloneable webhook metadata cannot be silently accepted on replay", async () => {
+  const fixture = createFixture(1_000);
+  const input = {
+    event: makeEvent(), webhookId: "15d-webhook", deliveryId: "15d-delivery",
+    idempotencyKey: "15d-idempotency", webhookEventType: "incident.created" as const,
+    webhookMetadata: { callback: () => {} },
+  };
+  await fixture.orchestrator.process(input);
+  await assert.rejects(fixture.orchestrator.process(input), /different or unverifiable webhook/);
+});
+
 test("failed audit or webhook creation cannot become a successful replay", async (t) => {
   let uptime = 0;
   t.mock.method(performance, "now", () => uptime);

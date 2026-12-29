@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import {
   EnterpriseAlertEngine,
   type EnterpriseAlertEvent,
@@ -50,6 +52,13 @@ export type EnterpriseGovernanceOrchestratorResult =
 function assertCorrelation(
   event: EnterpriseAlertEvent,
 ): void {
+  if (
+    event.occurredAt !== undefined &&
+    (!(event.occurredAt instanceof Date) || Number.isNaN(event.occurredAt.getTime()))
+  ) {
+    throw new Error("Enterprise alert occurredAt must be a valid Date.");
+  }
+
   if (!event.workspaceId.trim()) {
     throw new Error(
       "[ENFORCEMENT:BLOCK] Governance event requires workspace identity.",
@@ -135,6 +144,7 @@ function freezeMetadata(
 type ProcessingState = {
   readonly completed: Set<string>;
   readonly blocked: Map<string, "in-flight" | "failed">;
+  readonly webhookRequests: Map<string, { comparable: boolean; value: unknown }>;
 };
 
 // The incident ledger outlives individual orchestrators and owns their state.
@@ -153,6 +163,7 @@ export class EnterpriseGovernanceOrchestrator {
     const state = processingStates.get(incidents) ?? {
       completed: new Set<string>(),
       blocked: new Map<string, "in-flight" | "failed">(),
+      webhookRequests: new Map<string, { comparable: boolean; value: unknown }>(),
     };
     processingStates.set(incidents, state);
     this.processing = state;
@@ -173,9 +184,30 @@ export class EnterpriseGovernanceOrchestrator {
       throw new Error(`[ENFORCEMENT:BLOCK] Governance processing is ${status} for this correlation.`);
     }
 
+    const webhookRequest = [
+      input.webhookId, input.deliveryId, input.idempotencyKey,
+      input.webhookEventType, input.webhookMetadata,
+    ];
+    const previous = this.processing.webhookRequests.get(key);
+    if (previous && (!previous.comparable || !isDeepStrictEqual(previous.value, webhookRequest))) {
+      throw new Error("[ENFORCEMENT:BLOCK] Governance replay has different or unverifiable webhook work.");
+    }
+
+    let snapshot: { comparable: boolean; value: unknown };
+    try {
+      snapshot = { comparable: true, value: structuredClone(webhookRequest) };
+    } catch {
+      // Non-cloneable metadata may still be processed, but its replay cannot
+      // be safely compared and must not be silently accepted.
+      snapshot = { comparable: false, value: undefined };
+    }
+
     this.processing.blocked.set(key, "in-flight");
     try {
       const result = await this.processValidated(input);
+      if (result.incidents.length > 0 && !previous) {
+        this.processing.webhookRequests.set(key, snapshot);
+      }
       this.processing.blocked.delete(key);
       return result;
     } catch (error) {
