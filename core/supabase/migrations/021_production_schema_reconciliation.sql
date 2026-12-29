@@ -17,11 +17,12 @@ alter table public.workspaces
 
 -- Existing production workspace has exactly one OWNER membership.
 -- Backfill created_by from that authoritative membership.
+-- Legacy roles are uppercase text; 002 defines a lowercase enum.
 update public.workspaces w
 set created_by = wm.user_id
 from public.workspace_members wm
 where wm.workspace_id = w.id
-  and wm.role = 'OWNER'
+  and lower(wm.role::text) = 'owner'
   and w.created_by is null;
 
 -- Fail closed if any existing workspace still has no owner.
@@ -133,13 +134,15 @@ alter table public.policies
 alter table public.policies
   add column if not exists current_version_id uuid;
 
+-- Legacy-only columns are read through to_jsonb() because they do not
+-- exist when the table was created by 004.
 update public.policies
 set
   policy_key = coalesce(policy_key, id::text),
   state = coalesce(
     state,
     case
-      when enabled then 'published'
+      when (to_jsonb(policies) ->> 'enabled')::boolean then 'published'
       else 'archived'
     end
   )
@@ -152,9 +155,20 @@ alter table public.policies
 alter table public.policies
   alter column state set not null;
 
-alter table public.policies
-  add constraint policies_state_check
-  check (state in ('draft', 'published', 'archived'));
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'policies_state_check'
+      and conrelid = 'public.policies'::regclass
+  ) then
+    alter table public.policies
+      add constraint policies_state_check
+      check (state in ('draft', 'published', 'archived'));
+  end if;
+end
+$$;
 
 create unique index if not exists uq_policies_workspace_policy_key
   on public.policies(workspace_id, policy_key);
@@ -187,20 +201,24 @@ alter table public.policy_versions
 alter table public.policy_versions
   add column if not exists published_by uuid;
 
+-- Legacy-only columns are read through to_jsonb(), as above.
 update public.policy_versions
 set
-  version_number = coalesce(version_number, version),
+  version_number = coalesce(
+    version_number,
+    (to_jsonb(policy_versions) ->> 'version')::integer
+  ),
   document = coalesce(
     document,
     jsonb_build_object(
-      'conditions', conditions,
-      'metadata', metadata
+      'conditions', to_jsonb(policy_versions) -> 'conditions',
+      'metadata', to_jsonb(policy_versions) -> 'metadata'
     )
   ),
   validation_state = coalesce(
     validation_state,
     case
-      when enabled then 'valid'
+      when (to_jsonb(policy_versions) ->> 'enabled')::boolean then 'valid'
       else 'not_validated'
     end
   ),
@@ -227,19 +245,41 @@ alter table public.policy_versions
 alter table public.policy_versions
   alter column immutable set not null;
 
-alter table public.policy_versions
-  add constraint policy_versions_validation_state_check
-  check (
-    validation_state in (
-      'not_validated',
-      'valid',
-      'invalid'
-    )
-  );
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'policy_versions_validation_state_check'
+      and conrelid = 'public.policy_versions'::regclass
+  ) then
+    alter table public.policy_versions
+      add constraint policy_versions_validation_state_check
+      check (
+        validation_state in (
+          'not_validated',
+          'valid',
+          'invalid'
+        )
+      );
+  end if;
+end
+$$;
 
-alter table public.policy_versions
-  add constraint policy_versions_version_number_check
-  check (version_number > 0);
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'policy_versions_version_number_check'
+      and conrelid = 'public.policy_versions'::regclass
+  ) then
+    alter table public.policy_versions
+      add constraint policy_versions_version_number_check
+      check (version_number > 0);
+  end if;
+end
+$$;
 
 create unique index if not exists uq_policy_versions_policy_version_number
   on public.policy_versions(policy_id, version_number);
