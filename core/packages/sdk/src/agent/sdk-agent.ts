@@ -17,10 +17,15 @@ export class SDKAgent {
 
     this.name = config.name;
 
-    this.runtime.createAgent(this.name, {
-      provider: config.provider,
-      model: config.model,
-    });
+    const options =
+      config.provider !== undefined || config.model !== undefined
+        ? {
+            ...(config.provider !== undefined ? { provider: config.provider } : {}),
+            ...(config.model !== undefined ? { model: config.model } : {}),
+          }
+        : undefined;
+
+    this.runtime.createAgent(this.name, options);
   }
 
   /**

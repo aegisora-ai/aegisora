@@ -82,6 +82,23 @@ export interface AgentRuntimeOptions {
   readonly approvalStore?: ApprovalStore;
 }
 
+function readOptionalNonEmptyString(
+  options: Record<string, unknown> | undefined,
+  field: "provider" | "model",
+): string | undefined {
+  const value = options?.[field];
+
+  if (value === undefined) {
+    return undefined;
+  }
+
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new Error(`Agent ${field} must be a non-empty string.`);
+  }
+
+  return value.trim();
+}
+
 /**
  * Distinguishes the legacy enterprise approval config from AgentRuntimeOptions.
  */
@@ -245,8 +262,8 @@ export class AgentRuntime {
       id,
       name: id,
       metadata: options,
-      provider: options?.provider as ProviderName | undefined,
-      model: options?.model as string | undefined,
+      provider: readOptionalNonEmptyString(options, "provider") as ProviderName | undefined,
+      model: readOptionalNonEmptyString(options, "model"),
     });
     this.context.lifecycle.create(agent);
 

@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { AegisoraClient } = require("../dist/index.js");
+const { AegisoraClient, SDKAgent } = require("../dist/index.js");
 
 function stubEnvironment(t, { openaiKey, groqKey }) {
   const originalFetch = globalThis.fetch;
@@ -36,6 +36,31 @@ function stubProviderFetch(t) {
   };
   return calls;
 }
+
+test("SDKAgent passes only the configured provider and model keys", () => {
+  const calls = [];
+  const runtime = {
+    createAgent(...args) {
+      calls.push(args);
+    },
+  };
+
+  new SDKAgent(runtime, { name: "plain" });
+  new SDKAgent(runtime, { name: "provider-only", provider: "groq" });
+  new SDKAgent(runtime, { name: "model-only", model: "gpt-4.1-mini" });
+  new SDKAgent(runtime, {
+    name: "configured",
+    provider: "groq",
+    model: "openai/gpt-oss-20b",
+  });
+
+  assert.deepEqual(calls, [
+    ["plain", undefined],
+    ["provider-only", { provider: "groq" }],
+    ["model-only", { model: "gpt-4.1-mini" }],
+    ["configured", { provider: "groq", model: "openai/gpt-oss-20b" }],
+  ]);
+});
 
 test("agent.run() uses the configured provider and model", async (t) => {
   stubEnvironment(t, { openaiKey: undefined, groqKey: "groq-dummy" });

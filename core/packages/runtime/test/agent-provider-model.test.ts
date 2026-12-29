@@ -86,3 +86,24 @@ test("agent without provider config still uses openai by default", async () => {
   assert.equal(openai.requests.length, 6);
   assert.ok(openai.requests.every((request) => request.model === "gpt-4.1-mini"));
 });
+
+test("agent creation rejects invalid provider and model config", () => {
+  const runtime = new AgentRuntime();
+  const invalidConfigs: Array<[Record<string, unknown>, RegExp]> = [
+    [{ provider: "" }, /Agent provider must be a non-empty string\./],
+    [{ provider: "   " }, /Agent provider must be a non-empty string\./],
+    [{ provider: 42 }, /Agent provider must be a non-empty string\./],
+    [{ model: "" }, /Agent model must be a non-empty string\./],
+    [{ model: "   " }, /Agent model must be a non-empty string\./],
+    [{ model: 42 }, /Agent model must be a non-empty string\./],
+  ];
+
+  for (const [config, pattern] of invalidConfigs) {
+    assert.throws(() => runtime.create("agent-389", config), pattern);
+  }
+
+  assert.equal(
+    runtime.getContext().agentRegistry.getAgent("agent-389"),
+    undefined,
+  );
+});
