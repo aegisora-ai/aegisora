@@ -95,6 +95,15 @@ export class EnterpriseUsagePipelineWriter
       );
     }
 
+    if (
+      config.onIgnored !== undefined &&
+      typeof config.onIgnored !== "function"
+    ) {
+      throw new Error(
+        "[USAGE_PIPELINE:INVALID] onIgnored must be a function",
+      );
+    }
+
     if (hasWindow) {
       validateWindow(config.window);
     }

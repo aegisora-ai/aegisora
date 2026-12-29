@@ -328,6 +328,16 @@ test("pipeline writer validates its window configuration", async () => {
     /\[USAGE_PIPELINE:INVALID\] window must contain valid ordered timestamps/,
   );
 
+  assert.throws(
+    () =>
+      new EnterpriseUsagePipelineWriter({
+        ...configBase,
+        window: DECEMBER_WINDOW,
+        onIgnored: "not-a-function",
+      } as unknown as EnterpriseUsagePipelineWriterConfig),
+    /\[USAGE_PIPELINE:INVALID\] onIgnored must be a function/,
+  );
+
   const harness = createHarness({
     resolveWindow: () => invalidWindow,
   });
