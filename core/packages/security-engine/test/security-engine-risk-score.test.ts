@@ -56,6 +56,22 @@ async function testAggregateRiskScoreIsBounded(): Promise<void> {
     input: "x",
   });
   assert.equal(under.riskScore, 0);
+
+  const nan = await new SecurityEngine([customAnalyzer(Number.NaN)]).analyze({
+    agentId: "agent-1",
+    action: "tool.call",
+    input: "x",
+  });
+  assert.equal(nan.riskScore, 100);
+
+  const negativeInfinity = await new SecurityEngine([
+    customAnalyzer(Number.NEGATIVE_INFINITY),
+  ]).analyze({
+    agentId: "agent-1",
+    action: "tool.call",
+    input: "x",
+  });
+  assert.equal(negativeInfinity.riskScore, 100);
 }
 
 testAggregateRiskScoreIsBounded().then(() => {

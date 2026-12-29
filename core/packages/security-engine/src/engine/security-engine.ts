@@ -20,16 +20,22 @@ export class SecurityEngine {
       }
     }
 
-    const riskScore = Math.min(
-      100,
-      Math.max(
-        0,
-        threats.reduce(
-          (total, threat) => total + threat.score,
-          0,
-        ),
-      ),
+    const hasNonFiniteScore = threats.some(
+      (threat) => !Number.isFinite(threat.score),
     );
+
+    const riskScore = hasNonFiniteScore
+      ? 100
+      : Math.min(
+          100,
+          Math.max(
+            0,
+            threats.reduce(
+              (total, threat) => total + threat.score,
+              0,
+            ),
+          ),
+        );
 
     return {
       riskScore,
