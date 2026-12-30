@@ -60,7 +60,7 @@ for (const { 1: name, index } of constraints) {
   const block = sql.slice(sql.lastIndexOf("do $$", index), index);
   assert.ok(
     block.startsWith("do $$") &&
-      !block.includes("end\n$$;") &&
+      !/\bend\s*\$\$;/i.test(block) &&
       block.includes("if not exists (") &&
       block.includes(`conname = '${name}'`),
     `${migration}: ${name} is added without checking that it already exists`,
