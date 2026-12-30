@@ -23,12 +23,20 @@ function stubProvider(t: TestContext): { calls: number } {
 function createRuntime(execute: () => unknown): AgentRuntime {
   const runtime = new AgentRuntime();
   runtime.create("worker");
-  runtime.registerTool({
-    name: "crm.write",
-    description:
-      "analyze objective create execution plan select required tools execute task evaluate result improve strategy",
-    execute: async () => execute(),
-  });
+  for (const [name, description] of [
+    ["crm.write", "Analyze objective"],
+    ["crm.write.plan", "Create execution plan"],
+    ["crm.write.select", "Select required tools"],
+    ["crm.write.execute", "Execute task"],
+    ["crm.write.evaluate", "Evaluate result"],
+    ["crm.write.improve", "Improve strategy"],
+  ]) {
+    runtime.registerTool({
+      name,
+      description,
+      execute: async () => execute(),
+    });
+  }
   return runtime;
 }
 
