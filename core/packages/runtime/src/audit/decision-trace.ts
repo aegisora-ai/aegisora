@@ -66,6 +66,13 @@ export class DecisionTraceStore {
 
   private traces: DecisionTrace[] = [];
 
+  /*
+   * Finds a trace by id or decisionId without scanning the history.
+   * The first trace recorded under a key keeps it.
+   */
+  private readonly tracesByKey =
+    new Map<string, DecisionTrace>();
+
   constructor(
     private readonly evidenceStore?: EvidenceStore,
   ) {}
@@ -81,7 +88,7 @@ export class DecisionTraceStore {
       ? { ...trace.metadata }
       : undefined;
 
-    this.traces.push({
+    const stored: DecisionTrace = {
       ...trace,
 
       enforcementStatus,
@@ -104,7 +111,18 @@ export class DecisionTraceStore {
           ? { ...metadata }
           : undefined,
       },
-    });
+    };
+
+    this.traces.push(stored);
+
+    for (const key of [stored.id, stored.decisionId]) {
+      if (
+        key !== undefined &&
+        !this.tracesByKey.has(key)
+      ) {
+        this.tracesByKey.set(key, stored);
+      }
+    }
   }
 
   getAll() {
@@ -159,11 +177,8 @@ export class DecisionTraceStore {
     },
   ): boolean {
 
-    const trace = this.traces.find(
-      (item) =>
-        item.decisionId === decisionId ||
-        item.id === decisionId,
-    );
+    const trace =
+      this.tracesByKey.get(decisionId);
 
     if (!trace) {
       return false;
