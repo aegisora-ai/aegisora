@@ -442,10 +442,11 @@ export class AttackPathMitigationEngine {
         0,
         maxCandidates,
       ),
+      // Recommend nothing when no candidate improves anything.
       recommended:
-        candidates.length > 0
-          ? candidates[0]
-          : null,
+        candidates.find(
+          (candidate) => candidate.securityGain > 0,
+        ) ?? null,
     };
   }
 }

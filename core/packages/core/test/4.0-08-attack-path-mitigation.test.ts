@@ -366,6 +366,51 @@ describe("4.0-08 attack-path mitigation", () => {
     }
   });
 
+  it("recommends nothing when no control reduces anything", () => {
+    const node = (
+      id: string,
+      type: CompromiseSimulationGraph["nodes"][number]["type"],
+      extra: Partial<CompromiseSimulationGraph["nodes"][number]> = {},
+    ) => ({ id, workspaceId: "workspace-a", type, ...extra });
+
+    const edge = (
+      id: string,
+      from: string,
+      to: string,
+      type: CompromiseSimulationGraph["edges"][number]["type"],
+    ) => ({ id, workspaceId: "workspace-a", from, to, type });
+
+    // Both routes reach the same resource, so cutting any single edge
+    // leaves it reachable.
+    const result =
+      new AttackPathMitigationEngine().optimize({
+        workspaceId: "workspace-a",
+        agentId: "finance",
+        graph: {
+          nodes: [
+            node("agent:finance", "agent"),
+            node("capability:c1", "capability"),
+            node("capability:c2", "capability"),
+            node("resource:db", "resource", { sensitive: true }),
+          ],
+          edges: [
+            edge("g1", "agent:finance", "capability:c1", "GRANTS"),
+            edge("g2", "agent:finance", "capability:c2", "GRANTS"),
+            edge("r1", "capability:c1", "resource:db", "REACHES"),
+            edge("r2", "capability:c2", "resource:db", "REACHES"),
+          ],
+        },
+      });
+
+    assert.equal(result.candidates.length, 4);
+    assert.ok(
+      result.candidates.every(
+        (candidate) => candidate.securityGain === 0,
+      ),
+    );
+    assert.equal(result.recommended, null);
+  });
+
   it("rejects invalid candidate limit", () => {
     const engine =
       new AttackPathMitigationEngine();
