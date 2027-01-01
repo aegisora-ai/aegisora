@@ -605,3 +605,50 @@ test("v4.5: preflight is snapshotted at registration, rejects accessors, and rec
 
   await assert.rejects(() => lookup.execute({ customerId: "cust-2" }), /execution limit reached/i);
 });
+
+function refundTool(calls, overrides = {}) {
+  return {
+    name: "payments.refund",
+    description: "Improve strategy by issuing a refund",
+    requiresApproval: (input) => input.amount > 1000,
+    async execute(input) { calls.push(input); return "refunded"; },
+    ...overrides,
+  };
+}
+
+test("v4.5: requiresApproval escalates by input and resumes once after approval", async () => {
+  const client = createClient("v45-amount-agent");
+  const calls = [];
+  const [refund] = client.protectTools({
+    agentId: "v45-amount-agent",
+    contract: contract("v45-amount-agent", { allowedTools: ["payments.refund"] }),
+    tools: [refundTool(calls)],
+  });
+
+  assert.equal(await refund.execute({ amount: 5 }), "refunded");
+  await assert.rejects(() => refund.execute({ amount: 5000 }), /ENFORCEMENT:ESCALATE/);
+  assert.deepEqual(calls, [{ amount: 5 }]);
+
+  const [pending] = client.approvals.listPending();
+  const resume = { approvalId: pending.approvalId };
+  client.approvals.approve({ approvalId: pending.approvalId, actorId: "reviewer" });
+
+  await assert.rejects(() => refund.execute({ amount: 9000 }, resume), /ENFORCEMENT:BLOCK/);
+  assert.equal(await refund.execute({ amount: 5000 }, resume), "refunded");
+  await assert.rejects(() => refund.execute({ amount: 5000 }, resume), /ENFORCEMENT:BLOCK/);
+  assert.deepEqual(calls, [{ amount: 5 }, { amount: 5000 }]);
+});
+
+test("v4.5: requiresApproval must be an own function property", () => {
+  const client = createClient("v45-amount-invalid-agent");
+  const withGetter = refundTool([]);
+  Object.defineProperty(withGetter, "requiresApproval", { get: () => () => false });
+
+  for (const tool of [refundTool([], { requiresApproval: true }), withGetter]) {
+    assert.throws(() => client.protectTools({
+      agentId: "v45-amount-invalid-agent",
+      contract: contract("v45-amount-invalid-agent", { allowedTools: ["payments.refund"] }),
+      tools: [tool],
+    }), /requiresApproval must be an own function property/);
+  }
+});

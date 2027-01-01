@@ -39,6 +39,7 @@ Aegisora fails closed: if something required for a safe decision is missing or i
 | `Task contract execution limit reached` | `maxExecutions` attempts across the protected tool set were used up. Attempts count, not only successful calls. | Create a new contract or raise `maxExecutions`. |
 | `Rate limit exceeded` | The agent made more than the allowed calls in the window (default 100 calls per 60 s). The Python data-plane interceptor (`core/interceptor.py`) applies the same limit per tenant. | Slow down, or tune `AEGISORA_RATE_LIMIT_MAX` and `AEGISORA_RATE_LIMIT_WINDOW_MS`. `AEGISORA_RATE_LIMIT_MAX=0` disables the limiter. The limiter is in memory and per gate instance, so it resets on restart. |
 | `contains a recipient outside the allowed domains` (Gmail connector) | A recipient is outside `allowedRecipientDomains`. It is rejected immediately and never creates an approval request. | Fix the recipient or extend `allowedRecipientDomains`. |
+| `Tool approval check failed` or `Tool approval check must return true or false` | The tool's `requiresApproval(input)` threw, or its answer was not a boolean. | Return `true` or `false` for every input, and reject malformed input in `preflight`. |
 | `Tool input and metadata must be structured-cloneable` | The input holds something that cannot be copied, such as a function. | Pass plain data. |
 | `Execution input does not match the authorized input snapshot` | The input changed between authorization and execution. | Do not mutate the input after calling `execute()`. |
 | `Tool authorization has already been consumed` | The same authorization was used twice. | Authorizations are single use. Make a new call. |
@@ -50,6 +51,7 @@ If a block message is not in this table, the message itself is the reason. Look 
 ### Why an action escalates
 
 - The tool is listed in `approvalRequiredTools` in the task contract (for example `gmail.send_message` in the Gmail connector always escalates).
+- The tool's own `requiresApproval(input)` check returned `true` for this input, for example a refund above a limit.
 - The permission check answered "review" (`Execution requires permission review`).
 
 After a human approves the pending request, resume it with the same input. An approval is single use and bound to the agent, the action and the exact input. See [Aegisora Connect: Gmail](./connect-gmail.md#approvals).

@@ -217,6 +217,27 @@ export function protectTools(
       };
     }
 
+    const requiresApprovalDescriptor =
+      Object.getOwnPropertyDescriptor(tool, "requiresApproval");
+    let requiresApprovalHandler:
+      | ((input: unknown) => Promise<boolean>)
+      | undefined;
+    if (requiresApprovalDescriptor !== undefined) {
+      if (
+        !Object.prototype.hasOwnProperty.call(requiresApprovalDescriptor, "value") ||
+        typeof requiresApprovalDescriptor.value !== "function"
+      ) {
+        throw new Error(`Tool requiresApproval must be an own function property: ${name}`);
+      }
+      const boundRequiresApproval = Function.prototype.bind.call(
+        requiresApprovalDescriptor.value,
+        tool,
+      ) as (input: unknown) => Promise<boolean> | boolean;
+      // The runtime checks that the answer is a boolean.
+      requiresApprovalHandler = async (input: unknown): Promise<boolean> =>
+        boundRequiresApproval(input);
+    }
+
     const handler = Function.prototype.bind.call(
       execute,
       tool,
@@ -237,6 +258,10 @@ export function protectTools(
 
       ...(preflightHandler !== undefined
         ? { preflight: preflightHandler }
+        : {}),
+
+      ...(requiresApprovalHandler !== undefined
+        ? { requiresApproval: requiresApprovalHandler }
         : {}),
     });
   });

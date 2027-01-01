@@ -206,10 +206,13 @@ private async executeStep(
 
     // Offered only to the first step whose tool actually requires
     // review: several steps can select the same tool, and an
-    // approvalId is only valid for a single authorization.
+    // approvalId is only valid for a single authorization. A step that
+    // already escalated needs it too, since a tool's requiresApproval()
+    // check can ask for review without the contract listing the tool.
     const useApprovalId =
       approvalId !== undefined &&
-      this.tools.isApprovalRequired(selection.tool.name)
+      (step.pendingAuthorization !== undefined ||
+        this.tools.isApprovalRequired(selection.tool.name))
         ? approvalId
         : undefined;
 

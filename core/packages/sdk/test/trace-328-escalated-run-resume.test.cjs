@@ -72,6 +72,39 @@ test("agent.run() can be resumed with an approvalId after an ESCALATE, instead o
   );
 });
 
+test("agent.run() can be resumed when the tool's own requiresApproval check escalated", async () => {
+  const client = new AegisoraClient();
+  const agent = client.agent({ name: "trace-328-input-check-agent" });
+
+  let ran = 0;
+  client.protectTools({
+    agentId: "trace-328-input-check-agent",
+    contract: {
+      contractId: "trace-328-input-check-contract",
+      agentId: "trace-328-input-check-agent",
+      allowedTools: ["refund"],
+    },
+    tools: [{
+      name: "refund",
+      description: "Improve strategy by issuing a refund",
+      requiresApproval: () => true,
+      async execute() {
+        ran += 1;
+        return ran;
+      },
+    }],
+  });
+
+  await assert.rejects(() => agent.run("x"), /\[ENFORCEMENT:ESCALATE\]/);
+  assert.equal(ran, 0);
+
+  const [pending] = client.approvals.listPending();
+  client.approvals.approve({ approvalId: pending.approvalId, actorId: "reviewer" });
+
+  await agent.run("x", pending.approvalId);
+  assert.equal(ran, 1);
+});
+
 test("resuming after an ESCALATE does not replay an earlier step's side effect", async () => {
   const client = new AegisoraClient();
   const agent = client.agent({ name: "trace-328-replay-agent" });
