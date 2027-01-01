@@ -272,3 +272,37 @@ test("a rejected approval still fails the agent closed, unlike a mistyped id (#3
 
   assert.equal(ran, 0, "the rejected tool call must never have run");
 });
+
+test("agent.run() can resume an approved step when maxExecutions is 1", async () => {
+  const client = new AegisoraClient();
+  const agent = client.agent({ name: "budget-run-agent" });
+
+  let ran = 0;
+  client.protectTools({
+    agentId: "budget-run-agent",
+    contract: {
+      contractId: "budget-run-contract",
+      agentId: "budget-run-agent",
+      maxExecutions: 1,
+      allowedTools: ["refund"],
+      approvalRequiredTools: ["refund"],
+    },
+    tools: [{
+      name: "refund",
+      description: "Improve strategy by issuing a refund",
+      async execute() {
+        ran += 1;
+        return ran;
+      },
+    }],
+  });
+
+  await assert.rejects(() => agent.run("x"), /\[ENFORCEMENT:ESCALATE\]/);
+  const [pending] = client.approvals.listPending();
+  client.approvals.approve({ approvalId: pending.approvalId, actorId: "reviewer" });
+
+  await agent.run("x", pending.approvalId);
+
+  assert.equal(ran, 1);
+  assert.equal(client.approvals.get(pending.approvalId).status, "consumed");
+});
