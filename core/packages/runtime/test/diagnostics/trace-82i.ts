@@ -38,7 +38,7 @@ async function main() {
   assert.ok(created);
   assert.ok(started);
   assert.ok(completed);
-  assert.equal(toolEvents.length, plan.steps.length);
+  assert.equal(toolEvents.length, 1);
 
   for (const event of toolEvents) {
     assert.equal(

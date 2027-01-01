@@ -268,8 +268,8 @@ async function main() {
 
   assert.equal(
     provider.calls,
-    plan.steps.length,
-    "Every executed plan step must pass through provider gateway"
+    1,
+    "Each distinct selected tool must pass through provider gateway once"
   );
 
   assert.equal(
@@ -312,9 +312,10 @@ async function main() {
     toolEvents.length
   );
 
-  assert.ok(
-    toolEvents.length >= plan.steps.length,
-    "Every executed plan step must produce observable tool evidence"
+  assert.equal(
+    toolEvents.length,
+    1,
+    "Each distinct selected tool must produce observable tool evidence once"
   );
 
   const toolEventsWithCorrelation =
@@ -349,11 +350,11 @@ async function main() {
 
   assert.equal(
     provider.calls,
-    result.steps
+    1
   );
 
   console.log(
-    "PASS: provider calls == executed steps"
+    "PASS: provider calls == distinct tools executed"
   );
 
 

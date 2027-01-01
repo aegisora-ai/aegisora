@@ -10,6 +10,10 @@ order:number;
 
 completed:boolean;
 
+// Tool selected for this step once it completed, so a resumed plan
+// can still tell which tools already ran and avoid repeating them.
+tool?:string;
+
 // The exact provider output and tool input a prior attempt escalated
 // on, kept so a resume re-authorizes that same payload instead of
 // regenerating one that would no longer hash to the approved request.
