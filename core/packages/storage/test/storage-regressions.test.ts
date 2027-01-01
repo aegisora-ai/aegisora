@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
@@ -572,12 +572,29 @@ async function testSharedStorageEntityIsolationAndCollisions(): Promise<void> {
   }
 }
 
+async function testFileStoreRejectsMalformedRecords(): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), "aegisora-storage-malformed-"));
+  try {
+    for (const [name, content] of [["null.json", "[null]"], ["number.json", "[123]"], ["empty-id.json", '[{"id":"","createdAt":"2026-01-01","updatedAt":"2026-01-01"}]'], ["bad-date.json", '[{"id":"x","createdAt":"bad","updatedAt":"bad"}]']]) {
+      const path = join(dir, name);
+      await writeFile(path, content, "utf8");
+      await assert.rejects(
+        new FileStore(path).list(),
+        /valid id and timestamps/,
+      );
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function main(): Promise<void> {
   await testMemoryStoreFindRequiresQueriedFields();
   await testFileStoreFindAndConcurrentWrites();
   await testFileStoreSharedPath();
   testEntityTypePredicates();
   await testSharedStorageEntityIsolationAndCollisions();
+  await testFileStoreRejectsMalformedRecords();
   console.log("PASSED: storage-regressions.test.ts");
 }
 
