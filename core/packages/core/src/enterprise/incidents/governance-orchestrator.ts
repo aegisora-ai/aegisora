@@ -132,6 +132,16 @@ function freezeMetadata(
   });
 }
 
+/**
+ * The alert event does not say whether an allowed action ran, so ALLOW maps to
+ * "not_executed", the status the runtime also records at decision time.
+ */
+const ENFORCEMENT_STATUS_BY_DECISION = {
+  ALLOW: "not_executed",
+  BLOCK: "prevented",
+  ESCALATE: "escalated",
+} as const;
+
 export class EnterpriseGovernanceOrchestrator {
   constructor(
     private readonly alerts: EnterpriseAlertEngine,
@@ -265,7 +275,7 @@ export class EnterpriseGovernanceOrchestrator {
           riskScore,
 
           enforcementStatus:
-            "prevented",
+            ENFORCEMENT_STATUS_BY_DECISION[decision],
 
           eventType:
             "incident",
