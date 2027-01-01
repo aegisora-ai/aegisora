@@ -48,4 +48,22 @@ Pass the returned wrapper to your agent. Calling the original handler directly s
 
 To try the approval path, add `approvalRequiredTools: ["crm.lookup"]` to the contract. The call now rejects with `ENFORCEMENT:ESCALATE` before the lookup runs. Handle that rejection in your application and request approval.
 
+To ask for approval only for some inputs, add a `requiresApproval` check to the tool. Small refunds run, and large ones reject with `ENFORCEMENT:ESCALATE` until a human approves.
+
+```js
+{
+  name: "payments.refund",
+  description: "Refund a payment.",
+  preflight(input) {
+    if (!Number.isFinite(input?.amount) || input.amount <= 0) {
+      throw new Error("amount must be a positive number");
+    }
+  },
+  requiresApproval: (input) => input.amount > 1000,
+  async execute(input) { /* ... */ },
+}
+```
+
+The check can only add an approval, never remove one required by `approvalRequiredTools`. If it throws or returns anything but `true` or `false`, the call is blocked. Each call is checked on its own, so several small refunds are not added up.
+
 See the [quick start](https://github.com/aegisora-ai/aegisora/blob/main/docs/quick-start.md) and [runnable examples](https://github.com/aegisora-ai/aegisora/tree/main/examples).

@@ -36,6 +36,16 @@ input:unknown
 ):Promise<void>|void;
 
 
+/**
+ * Return true when this exact input needs human approval.
+ * It can only add an approval, never remove one the contract requires.
+ * If it throws or returns anything but true or false, the call is blocked.
+ */
+requiresApproval?(
+input:unknown
+):Promise<boolean>|boolean;
+
+
 }
 
 export interface ToolExecutionPolicy {

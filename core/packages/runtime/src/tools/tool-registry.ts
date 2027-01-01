@@ -182,10 +182,13 @@ export class ToolRegistry {
 
     const originalHandler = tool.execute;
     const preflightFn = tool.preflight;
+    const requiresApprovalFn = tool.requiresApproval;
 
     if (
-      preflightFn !== undefined &&
-      typeof preflightFn !== "function"
+      (preflightFn !== undefined &&
+        typeof preflightFn !== "function") ||
+      (requiresApprovalFn !== undefined &&
+        typeof requiresApprovalFn !== "function")
     ) {
       throw new Error(
         "[ENFORCEMENT:BLOCK] Invalid runtime tool registration.",
@@ -198,6 +201,9 @@ export class ToolRegistry {
       execute: originalHandler.bind(tool),
       ...(typeof preflightFn === "function"
         ? { preflight: preflightFn.bind(tool) }
+        : {}),
+      ...(typeof requiresApprovalFn === "function"
+        ? { requiresApproval: requiresApprovalFn.bind(tool) }
         : {}),
     });
   }
@@ -464,6 +470,9 @@ export class ToolRegistry {
    * Whether this tool's contract requires human review before
    * execution. Lets a caller decide, before authorizing, whether an
    * approvalId it is holding actually applies to this tool.
+   *
+   * A tool's own requiresApproval() check depends on the input, so it
+   * is not reflected here.
    */
   isApprovalRequired(
     name: string,
@@ -587,7 +596,7 @@ export class ToolRegistry {
 
   private async runPreflightAndReserveBudget(
     prepared: PreparedToolAuthorization,
-  ): Promise<void> {
+  ): Promise<PreparedToolAuthorization> {
     const preflight = prepared.tool.preflight;
     if (preflight !== undefined) {
       try {
@@ -614,6 +623,8 @@ export class ToolRegistry {
       }
     }
 
+    const approvalRequired = await this.runApprovalCheck(prepared);
+
     if (prepared.protectedPolicy) {
       this.assertProtectedPolicyActive(
         prepared.protectedPolicy,
@@ -622,6 +633,66 @@ export class ToolRegistry {
       // Reserve synchronously after preflight passes and before async governance.
       prepared.protectedPolicy.attemptedExecutions += 1;
     }
+
+    if (!approvalRequired) {
+      return prepared;
+    }
+
+    return {
+      ...prepared,
+      metadataSnapshot: deepFreezeSnapshot({
+        ...structuredClone(prepared.metadataSnapshot),
+        requiresReview: true,
+      }),
+    };
+  }
+
+  /**
+   * Ask the tool whether this input needs human approval. A check that
+   * throws or returns anything but a boolean blocks the call, and the
+   * block is recorded like a preflight rejection.
+   */
+  private async runApprovalCheck(
+    prepared: PreparedToolAuthorization,
+  ): Promise<boolean> {
+    const requiresApproval = prepared.tool.requiresApproval;
+    if (requiresApproval === undefined) {
+      return false;
+    }
+
+    let reason: string;
+    try {
+      const answer: unknown = await requiresApproval(
+        structuredClone(prepared.inputSnapshot),
+      );
+      if (typeof answer === "boolean") {
+        return answer;
+      }
+      reason =
+        `Tool approval check must return true or false: ${prepared.name}`;
+    } catch (error) {
+      const detail =
+        error instanceof Error ? error.message : String(error ?? "");
+      reason =
+        `Tool approval check failed: ${prepared.name}` +
+        (detail.trim().length > 0 ? `: ${detail}` : "");
+    }
+
+    await prepared.gate.recordPreflightRejection(
+      {
+        agentId: prepared.agentId,
+        resourceType: "tool",
+        tool: prepared.name,
+        action: "tool.execute",
+        input: structuredClone(prepared.inputSnapshot),
+        metadata: {
+          ...structuredClone(prepared.metadataSnapshot),
+          approvalCheckFailed: true,
+        },
+      },
+      reason,
+    );
+    throw new Error(`[ENFORCEMENT:BLOCK] ${reason}`);
   }
 
   private createAuthorizationReceipt(
@@ -702,10 +773,9 @@ export class ToolRegistry {
     metadata?: Record<string, unknown>,
   ): Promise<ToolAuthorizationReceipt> {
 
-    const prepared =
-      this.prepareAuthorization(agentId, name, input, metadata);
-
-    await this.runPreflightAndReserveBudget(prepared);
+    const prepared = await this.runPreflightAndReserveBudget(
+      this.prepareAuthorization(agentId, name, input, metadata),
+    );
 
     const enforcement = await prepared.gate.enforce({
       agentId: prepared.agentId,
@@ -1173,18 +1243,18 @@ const binding =
         `[ENFORCEMENT:BLOCK] Unknown or unregistered tool: ${name}`,
       );
     }
-    const prepared = this.prepareAuthorization(
-      context.agentId,
-      name,
-      input,
-      {
-        ...(context.metadata ?? {}),
-        delegated: true,
-        delegationTaskId: taskId,
-      },
+    const prepared = await this.runPreflightAndReserveBudget(
+      this.prepareAuthorization(
+        context.agentId,
+        name,
+        input,
+        {
+          ...(context.metadata ?? {}),
+          delegated: true,
+          delegationTaskId: taskId,
+        },
+      ),
     );
-
-    await this.runPreflightAndReserveBudget(prepared);
 
     const enforcement =
       await prepared.gate.enforceDelegationContract({
