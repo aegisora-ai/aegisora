@@ -34,7 +34,12 @@ async function testProviderUrlEncodingAndSystemPrompt(): Promise<void> {
   const stubClient = {
     async post<T>(url: string, body: Record<string, unknown>): Promise<T> {
       calls.push({ url, body });
-      return {} as T;
+      // One body that carries text in every provider's response shape.
+      return {
+        choices: [{ message: { content: "ok" } }],
+        content: [{ type: "text", text: "ok" }],
+        candidates: [{ content: { parts: [{ text: "ok" }] } }],
+      } as T;
     },
   };
 
