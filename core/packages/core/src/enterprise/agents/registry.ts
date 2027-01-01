@@ -186,6 +186,16 @@ export class InMemoryAgentRegistry implements AgentRegistry {
       );
     }
 
+    if (
+      (current.status === "deprecated" ||
+        current.status === "unregistered") &&
+      current.status !== status
+    ) {
+      throw new Error(
+        `Agent ${id} cannot change status from ${current.status} to ${status}.`,
+      );
+    }
+
     const updated: RegisteredAgent = {
       ...current,
       status,

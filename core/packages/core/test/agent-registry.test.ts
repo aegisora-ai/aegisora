@@ -349,3 +349,79 @@ test("cross-tenant discovery cannot return another workspace agent", () => {
     ["tenant-a-agent"],
   );
 });
+
+test("suspending a deprecated agent is rejected and keeps it deprecated", () => {
+
+  const registry = new InMemoryAgentRegistry();
+
+  registerFixture(
+    registry,
+    {
+      id: "retired-agent",
+      tools: ["search"],
+    },
+  );
+
+  const deprecated = registry.deprecate(
+    "workspace-1",
+    agentId("retired-agent"),
+    "2026-09-04T02:00:00.000Z",
+  );
+
+  assert.throws(
+    () =>
+      registry.suspend(
+        "workspace-1",
+        agentId("retired-agent"),
+        "2026-09-04T03:00:00.000Z",
+      ),
+    /deprecated/,
+  );
+
+  assert.deepEqual(
+    registry.getById(
+      "workspace-1",
+      agentId("retired-agent"),
+    ),
+    deprecated,
+  );
+
+  assert.throws(
+    () =>
+      registerFixture(
+        registry,
+        {
+          id: "retired-agent",
+          tools: ["billing"],
+        },
+      ),
+    /cannot be re-registered from status deprecated/,
+  );
+});
+
+test("a suspended agent can still be deprecated", () => {
+
+  const registry = new InMemoryAgentRegistry();
+
+  registerFixture(
+    registry,
+    {
+      id: "paused-agent",
+    },
+  );
+
+  registry.suspend(
+    "workspace-1",
+    agentId("paused-agent"),
+    "2026-09-04T02:00:00.000Z",
+  );
+
+  const deprecated = registry.deprecate(
+    "workspace-1",
+    agentId("paused-agent"),
+    "2026-09-04T03:00:00.000Z",
+  );
+
+  assert.equal(deprecated.status, "deprecated");
+  assert.equal(deprecated.updatedAt, "2026-09-04T03:00:00.000Z");
+});
