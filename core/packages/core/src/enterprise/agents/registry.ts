@@ -27,6 +27,16 @@ export interface AgentRegistry {
     at?: string,
   ): RegisteredAgent;
 
+  /**
+   * Returns a suspended agent to active. Optional, so existing custom
+   * registries keep compiling.
+   */
+  reactivate?(
+    workspaceId: string,
+    agentId: AgentId,
+    at?: string,
+  ): RegisteredAgent;
+
   deprecate(
     workspaceId: string,
     agentId: AgentId,
@@ -152,6 +162,28 @@ export class InMemoryAgentRegistry implements AgentRegistry {
       workspaceId,
       id,
       "suspended",
+      at,
+    );
+  }
+
+  reactivate(
+    workspaceId: string,
+    id: AgentId,
+    at = new Date().toISOString(),
+  ): RegisteredAgent {
+
+    const current = this.getById(workspaceId, id);
+
+    if (current && current.status !== "suspended") {
+      throw new Error(
+        `Agent ${id} cannot be reactivated from status ${current.status}.`,
+      );
+    }
+
+    return this.changeStatus(
+      workspaceId,
+      id,
+      "active",
       at,
     );
   }

@@ -154,6 +154,39 @@ test("suspended agent cannot heartbeat", () => {
   );
 });
 
+test("only a suspended agent can be reactivated", () => {
+
+  const registry = new InMemoryAgentRegistry();
+  const id = agentId("paused-worker");
+
+  registerFixture(registry, { id: "paused-worker" });
+
+  assert.throws(
+    () => registry.reactivate("workspace-1", id),
+    /cannot be reactivated from status active/,
+  );
+
+  registry.suspend("workspace-1", id);
+
+  assert.equal(
+    registry.reactivate("workspace-1", id).status,
+    "active",
+  );
+
+  registry.heartbeat({
+    agentId: id,
+    workspaceId: "workspace-1" as never,
+    observedAt: "2026-09-04T01:00:00.000Z",
+  });
+
+  registry.deprecate("workspace-1", id);
+
+  assert.throws(
+    () => registry.reactivate("workspace-1", id),
+    /cannot be reactivated from status deprecated/,
+  );
+});
+
 test("discovery filters by environment", () => {
 
   const registry = new InMemoryAgentRegistry();
