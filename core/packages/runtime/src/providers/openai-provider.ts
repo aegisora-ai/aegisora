@@ -10,6 +10,8 @@ import { ProviderClient } from "./provider-client";
 
 import { ProviderError } from "../errors/provider-error";
 
+import { openAIFinishReason } from "./finish-reason";
+
 import type {
   OpenAIChatCompletionResponse,
 } from "./provider-responses";
@@ -59,7 +61,8 @@ export class OpenAIProvider extends BaseProvider {
     return this.buildResponse(
       this.name,
       request.model,
-      result.choices?.[0]?.message?.content ?? "",
+      result.choices?.[0]?.message?.content,
+      openAIFinishReason(result),
     );
   }
 }

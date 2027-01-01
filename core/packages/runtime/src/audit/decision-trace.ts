@@ -2,6 +2,8 @@ import type {
   EvidenceStore,
 } from "@aegisora/audit";
 
+import { assertRetentionLimit } from "../context/retention";
+
 export interface DecisionTraceProjection {
   enforcementStatus:
     | "not_executed"
@@ -66,9 +68,35 @@ export class DecisionTraceStore {
 
   private traces: DecisionTrace[] = [];
 
+  private maxDecisions: number | undefined;
+
+  private evicted = 0;
+
   constructor(
     private readonly evidenceStore?: EvidenceStore,
   ) {}
+
+  /** Number of traces dropped because of the limit. */
+  get evictedCount(): number {
+    return this.evicted;
+  }
+
+  /** Keeps only the newest traces. Undefined removes the limit. */
+  setMaxDecisions(maxDecisions: number | undefined): void {
+    assertRetentionLimit("maxDecisions", maxDecisions);
+    this.maxDecisions = maxDecisions;
+    this.trim();
+  }
+
+  private trim(): void {
+    while (
+      this.maxDecisions !== undefined &&
+      this.traces.length > this.maxDecisions
+    ) {
+      this.traces.shift();
+      this.evicted++;
+    }
+  }
 
   record(trace: DecisionTrace) {
     const enforcementStatus =
@@ -105,6 +133,8 @@ export class DecisionTraceStore {
           : undefined,
       },
     });
+
+    this.trim();
   }
 
   getAll() {

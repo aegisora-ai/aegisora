@@ -1,6 +1,10 @@
 export { BaseProvider } from "./base-provider";
 
-export type { ProviderRequest, ProviderResponse } from "./base-provider";
+export type {
+  ProviderFinishReason,
+  ProviderRequest,
+  ProviderResponse,
+} from "./base-provider";
 
 export { OpenAIProvider } from "./openai-provider";
 

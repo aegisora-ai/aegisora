@@ -1,4 +1,5 @@
 import { AgentRuntime } from "@aegisora/runtime";
+import type { RuntimeRetentionOptions } from "@aegisora/runtime";
 
 import { SDKAgent } from "../agent/sdk-agent";
 import { protectTools as importProtectTools } from "../integration/protect-tools";
@@ -7,11 +8,16 @@ export interface AgentConfig {
   name: string;
 }
 
+export interface AegisoraClientOptions {
+  /** Limits the in-memory history. Every record is kept by default. */
+  readonly retention?: RuntimeRetentionOptions;
+}
+
 export class AegisoraClient {
   private runtime: AgentRuntime;
 
-  constructor() {
-    this.runtime = new AgentRuntime();
+  constructor(options: AegisoraClientOptions = {}) {
+    this.runtime = new AgentRuntime({ retention: options.retention });
   }
 
   agent(config: AgentConfig) {

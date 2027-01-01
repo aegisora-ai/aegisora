@@ -91,6 +91,24 @@ A typical blocked call has `finalDecision: "BLOCK"`, `enforcementStatus: "preven
 
 Evidence kept by the in-memory store is lost when the process stops. Workspaces that use the enterprise evidence ledger keep an `EnterpriseEvidenceRecord` with similar fields plus `workspaceId`, `approvalId` and `policyVersion`. For what the evidence does and does not prove, see the [evidence index](./evidence/README.md).
 
+### Limit the history a runtime keeps in memory
+
+By default a runtime keeps every event, decision trace and evidence record until the process stops, so a long-running host uses more memory with each call. Set `retention` to keep only the newest records:
+
+```ts
+const client = new AegisoraClient({
+  retention: { maxEvents: 10_000, maxDecisions: 10_000, maxEvidence: 10_000 },
+});
+```
+
+`AgentRuntime` accepts the same `retention` option. Each limit is optional and must be a positive integer.
+
+- Dropped records are gone from `getEvidence()`, `getDecisionTraces()` and the event store. Export evidence you have to keep before it reaches the limit. `getContext().evidenceStore.evictedCount` and `getContext().decisionStore.evictedCount` tell you how many records were dropped.
+- If the records of a call are dropped while the call is still running, they are written again with the final outcome when it ends.
+- With `maxEvents`, `getMetrics()` still counts every event. Risk signals, agent snapshots and agent health only see the events that are left.
+- The limits do not apply to the enterprise ledgers.
+- The runtime still remembers the ID of every used tool authorization, so that none can be replayed. Memory therefore keeps growing slowly, by about 0.5 KB per call.
+
 ## Installation and build
 
 See [installation](./installation.md): for example `pnpm: command not found` (install pnpm) and build errors after upgrading Node.js (delete `node_modules` and run `pnpm install` again).

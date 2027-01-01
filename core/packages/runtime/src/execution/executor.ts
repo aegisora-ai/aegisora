@@ -85,11 +85,22 @@ constructor(
     let lastExecutionId: string | undefined;
     let lastEvidenceId: string | undefined;
 
-    // An approvalId resumes exactly one authorization. Several steps
-    // in the same plan can select the same tool, so it is offered to
-    // the first step whose tool actually requires approval and
-    // withdrawn after that, rather than replayed against every
-    // matching step.
+    // TaskDecomposer gives every step the goal text, so ToolSelector
+    // usually picks the same tool for all six steps. Run each selected
+    // tool at most once per goal rather than repeating its side effect
+    // (and provider call, approval, contract execution budget) for
+    // every step. Completed steps are seeded so a resume cannot replay
+    // a tool that ran before an escalation either.
+    const executedTools = new Set<string>();
+    for (const step of plan.steps) {
+      if (step.completed && step.tool) {
+        executedTools.add(step.tool);
+      }
+    }
+
+    // An approvalId resumes exactly one authorization. It is offered
+    // to the first step whose tool actually requires approval and
+    // withdrawn after that, rather than replayed against another step.
     let remainingApprovalId = approvalId;
 
     for (const step of plan.steps) {
@@ -101,12 +112,24 @@ constructor(
         continue;
       }
 
+      const selection = this.selector.select(step.description);
+
+      if (executedTools.has(selection.tool.name)) {
+        step.tool = selection.tool.name;
+        this.planner.completeStep(plan.id, step.id);
+        completed++;
+        continue;
+      }
+
       const stepResult = await this.executeStep(
         agent,
         step,
         plan.id,
         remainingApprovalId,
+        selection,
       );
+
+      executedTools.add(stepResult.tool);
 
       if (stepResult.approvalConsumed) {
         remainingApprovalId = undefined;
@@ -142,11 +165,10 @@ private async executeStep(
     step: PlanStep,
     planId: string,
     approvalId?: string,
-  ): Promise<AgentStepResult> {
-
-    const selection = this.selector.select(
+    selection = this.selector.select(
       step.description
-    );
+    ),
+  ): Promise<AgentStepResult> {
 
     console.log(
       "TOOL SELECTED:",
@@ -369,6 +391,8 @@ private async executeStep(
         completed: true
       }
     );
+
+    step.tool = selection.tool.name;
 
     this.planner.completeStep(
       planId,

@@ -746,6 +746,48 @@ test("replaying an expired alert skips its existing incident and processes new m
   assert.equal(fixture.realtimeEvents.length, 2);
 });
 
+test(
+  "incident audit enforcement status follows the decision",
+  async () => {
+    const { alerts, audit, orchestrator } =
+      createFixture();
+
+    alerts.createRule({
+      ruleId: "risk-only",
+      workspaceId: "workspace-risk",
+      name: "Risk only",
+      description: "Match any decision with a high risk score.",
+      source: "decision",
+      severity: "HIGH",
+      minRiskScore: 80,
+    });
+
+    for (const decision of ["ALLOW", "BLOCK", "ESCALATE"]) {
+      await orchestrator.process({
+        event: makeEvent({
+          workspaceId: "workspace-risk",
+          decision,
+          traceId: `trace-${decision}`,
+          decisionId: `decision-${decision}`,
+          executionId: `execution-${decision}`,
+        }),
+      });
+    }
+
+    assert.deepEqual(
+      audit
+        .listForWorkspace("workspace-risk")
+        .map((record) => [record.decision, record.enforcementStatus])
+        .sort(),
+      [
+        ["ALLOW", "not_executed"],
+        ["BLOCK", "prevented"],
+        ["ESCALATE", "escalated"],
+      ],
+    );
+  },
+);
+
 console.log(
   "15D governance orchestration tests loaded.",
 );
