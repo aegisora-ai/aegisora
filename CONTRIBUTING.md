@@ -83,7 +83,7 @@ Avoid unnecessary abstraction, duplicated logic, hidden behavior, and breaking c
 
 Before starting development, make sure you have:
 
-* Node.js 22 or newer (see `engines` in `package.json`)
+* Node.js 22.13 or newer for the pnpm version pinned in `package.json`
 * pnpm
 * Git
 
