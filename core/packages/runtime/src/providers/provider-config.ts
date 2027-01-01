@@ -20,7 +20,7 @@ export const providerConfigs: ProviderConfig[] = [
     get apiKey() {
       return process.env.ANTHROPIC_API_KEY;
     },
-    defaultModel: "claude-3-5-sonnet",
+    defaultModel: "claude-sonnet-4-6",
   },
 
   {
