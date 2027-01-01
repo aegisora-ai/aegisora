@@ -788,6 +788,47 @@ test(
   },
 );
 
+test("a replay with a changed decision is rejected", async (t) => {
+  let uptime = 0;
+  t.mock.method(performance, "now", () => uptime);
+  for (const [first, changed] of [["ALLOW", "BLOCK"], ["BLOCK", "ALLOW"]] as const) {
+    uptime = 0;
+    const fixture = createFixture(1_000);
+    fixture.alerts.createRule({
+      ruleId: "any-decision", workspaceId: "workspace-risk", name: "Any decision",
+      description: "High risk", source: "decision", severity: "HIGH", dedupeWindowMs: 1_000,
+    });
+    const event = makeEvent({ workspaceId: "workspace-risk", decision: first });
+    const replay = { event: { ...event, decision: changed } };
+    await fixture.orchestrator.process({ event });
+    await assert.rejects(fixture.orchestrator.process(replay), /different decision/);
+    uptime = 2_000;
+    await assert.rejects(fixture.orchestrator.process(replay), /different decision/);
+    await assert.rejects(fixture.orchestrator.process(replay), /different decision/);
+    assert.equal((await fixture.orchestrator.process({ event })).incidents.length, 0);
+    assert.equal(fixture.audit.listForWorkspace("workspace-risk").length, 1);
+  }
+});
+
+test("a changed decision still triggers a rule that newly matches it", async (t) => {
+  let uptime = 0;
+  t.mock.method(performance, "now", () => uptime);
+  const fixture = createFixture(1_000);
+  for (const [ruleId, requiredDecision] of [["any-decision", undefined], ["block-only", "BLOCK"]] as const) {
+    fixture.alerts.createRule({
+      ruleId, requiredDecision, workspaceId: "workspace-risk", name: ruleId,
+      description: ruleId, source: "decision", severity: "HIGH", dedupeWindowMs: 1_000,
+    });
+  }
+  const event = makeEvent({ workspaceId: "workspace-risk", decision: "ALLOW" });
+  await fixture.orchestrator.process({ event });
+  uptime = 2_000;
+  const blocked = { event: { ...event, decision: "BLOCK" } };
+  const result = await fixture.orchestrator.process(blocked);
+  assert.deepEqual(result.incidents.map((i) => i.metadata.alertRuleId), ["block-only"]);
+  assert.equal((await fixture.orchestrator.process(blocked)).incidents.length, 0);
+});
+
 console.log(
   "15D governance orchestration tests loaded.",
 );

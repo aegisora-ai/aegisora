@@ -215,6 +215,7 @@ export class EnterpriseGovernanceOrchestrator {
     const newIncidentIds: string[] = [];
     let hasDifferentWork = false;
     let hasMatchingWork = false;
+    let hasChangedDecision = false;
     for (const rule of this.alerts.matchingRules(event)) {
       const incidentId = buildIncidentId({ ...event, ruleId: rule.ruleId });
       const existing = this.incidents.get(incidentId);
@@ -234,11 +235,18 @@ export class EnterpriseGovernanceOrchestrator {
         throw new Error(`Enterprise incident already exists: ${incidentId}`);
       }
       const previous = this.processing.webhookRequests.get(incidentId);
-      if (previous?.comparable && isDeepStrictEqual(previous.value, webhookRequest)) {
+      // The decision is not part of the correlation identity, so compare it
+      // with the one recorded on the incident.
+      if (existing.metadata.decision !== (event.decision ?? "ESCALATE")) {
+        hasChangedDecision = true;
+      } else if (previous?.comparable && isDeepStrictEqual(previous.value, webhookRequest)) {
         hasMatchingWork = true;
       } else {
         hasDifferentWork = true;
       }
+    }
+    if (hasChangedDecision && !hasNewRule && !hasMatchingWork) {
+      throw new Error("[ENFORCEMENT:BLOCK] Governance replay has a different decision.");
     }
     if (hasDifferentWork && !hasNewRule && !hasMatchingWork) {
       throw new Error("[ENFORCEMENT:BLOCK] Governance replay has different or unverifiable webhook work.");
