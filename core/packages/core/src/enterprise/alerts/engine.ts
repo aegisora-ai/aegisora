@@ -14,13 +14,28 @@ export function clone(
   });
 }
 
+type RuleDedupeState = {
+  /**
+   * Per correlation key: the latest event time alerted (at) and the
+   * process uptime when it was stored (storedAt), both in ms.
+   */
+  readonly seen: Map<string, Readonly<{ at: number; storedAt: number }>>;
+  readonly windowMs: number;
+  sweptAt: number;
+};
+
 export class EnterpriseAlertEngine {
 
   private readonly rules =
     new Map<string, EnterpriseAlertRule>();
 
+  /**
+   * Per rule. Entries expire on process uptime, not event time, so late,
+   * out-of-order, backfilled or future-dated events cannot push another
+   * entry out early.
+   */
   private readonly dedupe =
-    new Map<string, number>();
+    new Map<string, RuleDedupeState>();
 
   createRule(
     input: CreateEnterpriseAlertRuleInput,
@@ -149,6 +164,41 @@ export class EnterpriseAlertEngine {
     );
   }
 
+  /** Return rules that match an event without changing deduplication state. */
+  matchingRules(event: EnterpriseAlertEvent): readonly EnterpriseAlertRule[] {
+    return Object.freeze(Array.from(this.rules.values()).filter((rule) =>
+      rule.enabled &&
+      rule.workspaceId === event.workspaceId &&
+      rule.source === event.source &&
+      (rule.requiredDecision === undefined || rule.requiredDecision === event.decision) &&
+      (rule.minRiskScore === undefined ||
+        (event.riskScore !== undefined && !(event.riskScore < rule.minRiskScore)))
+    ));
+  }
+
+  /**
+   * For each rule, at most once per its window, drop entries stored two or
+   * more windows ago. Covers every rule, so a rule that stops receiving
+   * events is still cleaned up.
+   */
+  private sweepExpired(
+    uptime: number,
+  ): void {
+    for (const state of this.dedupe.values()) {
+      if (uptime - state.sweptAt < state.windowMs) {
+        continue;
+      }
+
+      for (const [key, entry] of state.seen) {
+        if (uptime - entry.storedAt >= 2 * state.windowMs) {
+          state.seen.delete(key);
+        }
+      }
+
+      state.sweptAt = uptime;
+    }
+  }
+
   evaluate(
     event: EnterpriseAlertEvent,
   ): readonly EnterpriseAlertMatch[] {
@@ -170,54 +220,18 @@ export class EnterpriseAlertEngine {
         ? event.occurredAt.getTime()
         : Date.now();
 
+    const uptime =
+      performance.now();
+
+    this.sweepExpired(uptime);
+
     const matches:
       EnterpriseAlertMatch[] = [];
 
     for (
       const rule
-      of this.rules.values()
+      of this.matchingRules(event)
     ) {
-
-      if (!rule.enabled) {
-        continue;
-      }
-
-      if (
-        rule.workspaceId !==
-        event.workspaceId
-      ) {
-        continue;
-      }
-
-      if (
-        rule.source !==
-        event.source
-      ) {
-        continue;
-      }
-
-      if (
-        rule.requiredDecision !==
-          undefined &&
-        rule.requiredDecision !==
-          event.decision
-      ) {
-        continue;
-      }
-
-      if (
-        rule.minRiskScore !==
-          undefined &&
-        (
-          event.riskScore ===
-            undefined ||
-          event.riskScore <
-            rule.minRiskScore
-        )
-      ) {
-        continue;
-      }
-
       if (
         rule.dedupeWindowMs > 0
       ) {
@@ -233,8 +247,20 @@ export class EnterpriseAlertEngine {
             event.agentId ?? "",
           ]);
 
+        let state =
+          this.dedupe.get(rule.ruleId);
+
+        if (!state) {
+          state = {
+            seen: new Map(),
+            windowMs: rule.dedupeWindowMs,
+            sweptAt: uptime,
+          };
+          this.dedupe.set(rule.ruleId, state);
+        }
+
         const last =
-          this.dedupe.get(key);
+          state.seen.get(key)?.at;
 
         if (
           last !== undefined &&
@@ -244,11 +270,15 @@ export class EnterpriseAlertEngine {
           continue;
         }
 
-        this.dedupe.set(
+        state.seen.set(
           key,
-          last !== undefined
-            ? Math.max(last, now)
-            : now,
+          {
+            at:
+              last !== undefined
+                ? Math.max(last, now)
+                : now,
+            storedAt: uptime,
+          },
         );
       }
 
