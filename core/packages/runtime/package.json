@@ -26,8 +26,8 @@
         "@aegisora/plugins": "workspace:*",
         "@aegisora/policy-engine": "workspace:*",
         "@aegisora/security-engine": "workspace:*",
-        "@noble/curves": "2.5.0",
-        "@supabase/supabase-js": "2.120.1"
+        "@noble/curves": "2.5.2",
+        "@supabase/supabase-js": "2.121.0"
     },
     "devDependencies": {
         "@types/node": "^20.19.43",
