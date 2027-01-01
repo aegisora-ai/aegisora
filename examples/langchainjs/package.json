@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@aegisora/sdk": "workspace:*",
-    "@langchain/core": "^1.5.6",
+    "@langchain/core": "^1.5.7",
     "zod": "^4.4.3"
   },
   "devDependencies": {
