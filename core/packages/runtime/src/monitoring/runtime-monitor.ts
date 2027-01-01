@@ -6,16 +6,35 @@ RuntimeEvent
 export class RuntimeMonitor {
 
 
+private total=0;
+
+private failures=0;
+
+private last:RuntimeEvent|undefined;
+
+
 constructor(
-private events: RuntimeEvent[]
-){}
+events: RuntimeEvent[]
+){
+
+for(const event of events){
+this.record(event);
+}
+
+}
 
 
 record(
 event:RuntimeEvent
 ){
 
-this.events.push(event);
+this.total++;
+
+this.last=event;
+
+if(event.type === "agent.failed"){
+this.failures++;
+}
 
 }
 
@@ -37,21 +56,16 @@ type:event.type
 
 getMetrics(){
 
-const failureEvents =
-this.events.filter(
-e => e.type === "agent.failed"
-);
-
 return {
 
 total:
-this.events.length,
+this.total,
 
 last:
-this.events[this.events.length - 1],
+this.last,
 
 failures:
-failureEvents.length
+this.failures
 
 };
 

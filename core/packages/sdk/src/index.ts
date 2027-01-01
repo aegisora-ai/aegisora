@@ -21,8 +21,11 @@ ProtectedAgent
 } from "./types";
 
 export type {
-AgentConfig
+AgentConfig,
+AegisoraClientOptions
 } from "./client/aegisora-client";
+
+export type { RuntimeRetentionOptions } from "@aegisora/runtime";
 
 export type {
 SDKAgentConfig

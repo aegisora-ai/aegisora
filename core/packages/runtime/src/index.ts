@@ -258,6 +258,7 @@ export * from "./usage/enterprise-usage-pipeline";
 export * from "./usage/enterprise-usage-pipeline-writer";
 
 export * from "./context";
+export type { RuntimeRetentionOptions } from "./context/retention";
 
 export type {
   RuntimeApprovalController,

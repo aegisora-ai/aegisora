@@ -66,6 +66,10 @@ import type {
   WorkspaceId,
 } from "@aegisora/core";
 
+import type {
+  RuntimeRetentionOptions,
+} from "./retention";
+
 
 export class RuntimeContext {
 
@@ -223,6 +227,18 @@ export class RuntimeContext {
       }
     );
 
+  }
+
+  /**
+   * Limit the history kept in memory. Records over a limit are dropped,
+   * oldest first. An omitted limit keeps every record.
+   */
+  configureRetention(
+    options: RuntimeRetentionOptions,
+  ): void {
+    this.eventStore.setMaxEvents(options.maxEvents);
+    this.decisionStore.setMaxDecisions(options.maxDecisions);
+    this.evidenceStore.setMaxEvidence(options.maxEvidence);
   }
 
   /**

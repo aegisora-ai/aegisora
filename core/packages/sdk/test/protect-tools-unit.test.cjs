@@ -416,3 +416,29 @@ test("protectTools: execute options with invalid approvalId is rejected", async 
     /approvalId must be a non-empty string/,
   );
 });
+
+test("AegisoraClient: retention limits the history of the runtime", async () => {
+  const agentId = "agent-retention";
+  const client = new AegisoraClient({
+    retention: { maxEvents: 2, maxDecisions: 2, maxEvidence: 2 },
+  });
+  client.agent({ name: agentId });
+  const [lookup] = client.protectTools({
+    agentId,
+    contract: contract(agentId),
+    tools: [{
+      name: "crm.lookup",
+      description: "Read a customer",
+      execute: async () => "ok",
+    }],
+  });
+
+  for (let id = 0; id < 5; id++) {
+    assert.equal(await lookup.execute({ id }), "ok");
+  }
+
+  const runtime = client.runtimeInstance();
+  assert.equal(runtime.getEventStore().getAll().length, 2);
+  assert.equal(runtime.getDecisionTraces().length, 2);
+  assert.equal(runtime.getEvidence().length, 2);
+});

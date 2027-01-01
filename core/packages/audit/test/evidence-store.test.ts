@@ -167,3 +167,40 @@ test("MemoryEvidenceStore filters by trace, decision and agent", () => {
   assert.deepEqual(store.getByDecisionId("missing"), []);
   assert.deepEqual(store.getByAgent("missing"), []);
 });
+
+test("MemoryEvidenceStore drops the oldest records above its limit", () => {
+  const store = new MemoryEvidenceStore();
+  const ids = () => store.getAll().map((record) => record.evidenceId);
+
+  for (const evidenceId of ["1", "2", "3"]) {
+    store.record(evidence({ evidenceId }));
+  }
+  assert.equal(store.evictedCount, 0);
+
+  store.setMaxEvidence(2);
+  assert.deepEqual(ids(), ["2", "3"]);
+
+  store.record(evidence({ evidenceId: "4" }));
+  store.upsert(evidence({ evidenceId: "5" }));
+  assert.deepEqual(ids(), ["4", "5"]);
+  assert.equal(store.has("3"), false);
+  assert.equal(store.has("5"), true);
+  assert.equal(store.evictedCount, 3);
+
+  // Updating a record that is still kept does not drop anything.
+  store.upsert(evidence({ evidenceId: "4", reason: "updated" }));
+  assert.deepEqual(ids(), ["4", "5"]);
+  assert.equal(store.evictedCount, 3);
+
+  store.setMaxEvidence(undefined);
+  store.record(evidence({ evidenceId: "6" }));
+  assert.deepEqual(ids(), ["4", "5", "6"]);
+});
+
+test("MemoryEvidenceStore rejects a limit that is not a positive integer", () => {
+  const store = new MemoryEvidenceStore();
+
+  for (const limit of [0, -1, 1.5, Number.NaN]) {
+    assert.throws(() => store.setMaxEvidence(limit), RangeError);
+  }
+});

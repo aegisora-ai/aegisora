@@ -53,7 +53,6 @@ import type {
   EnforcementRequest,
   EnforcementResult,
   EnforcementThreat,
-  EnforcementAuditRecord,
   EnterpriseApprovalRuntimeConfig,
 } from "./types";
 
@@ -68,11 +67,13 @@ interface TrustedEnforcementResultBinding {
   readonly requestSnapshot: {
     readonly agentId: string;
     readonly action: string;
-    readonly resourceType: string;
+    readonly resourceType: EnforcementRequest["resourceType"];
     readonly tool?: string;
   };
 
   readonly metadataSnapshot: Record<string, unknown>;
+
+  readonly recordedAt: Date;
 }
 
 export class EnforcementGate {
@@ -2531,15 +2532,24 @@ private authorityExecutionWorkspaceResolver?: (
       );
     }
 
+    this.restoreEvictedEvidence(binding);
+
+    const lifecycle = {
+      enforcementStatus: update.enforcementStatus,
+      executionOutcome: update.executionOutcome,
+      metadata: update.metadata,
+    };
+
     const finalized =
       this.context.decisionStore.finalize(
         result.decisionId,
-        {
-          enforcementStatus: update.enforcementStatus,
-          executionOutcome: update.executionOutcome,
-          metadata: update.metadata,
-        },
-      );
+        lifecycle,
+      ) ||
+      (this.restoreEvictedDecision(binding) &&
+        this.context.decisionStore.finalize(
+          result.decisionId,
+          lifecycle,
+        ));
 
     if (!finalized) {
       throw new Error(
@@ -2561,6 +2571,9 @@ private authorityExecutionWorkspaceResolver?: (
         ...binding.metadataSnapshot,
         ...(update.metadata ?? {}),
       },
+
+      recordedAt:
+        binding.recordedAt,
     };
 
     this.trustedEnforcementResultBindings.set(
@@ -2603,6 +2616,46 @@ private authorityExecutionWorkspaceResolver?: (
     }
 
     return true;
+  }
+
+  /**
+   * A retention limit can evict the records of a call that is still running.
+   * The handler has already run when the call is finalized, so its records are
+   * restored from the trusted binding instead of failing the call.
+   */
+  private restoreEvictedDecision(
+    binding: TrustedEnforcementResultBinding,
+  ): boolean {
+    if (this.context.decisionStore.evictedCount === 0) {
+      return false;
+    }
+
+    this.recordDecisionTrace(
+      binding.requestSnapshot,
+      binding.result,
+      binding.metadataSnapshot,
+      binding.recordedAt,
+    );
+
+    return true;
+  }
+
+  private restoreEvictedEvidence(
+    binding: TrustedEnforcementResultBinding,
+  ): void {
+    const { evidenceStore } = this.context;
+
+    if (
+      evidenceStore.evictedCount > 0 &&
+      !evidenceStore.has(binding.result.evidenceId)
+    ) {
+      this.recordEvidence(
+        binding.requestSnapshot,
+        binding.result,
+        binding.metadataSnapshot,
+        binding.recordedAt,
+      );
+    }
   }
 
   private recordEnterpriseExecutionFinalization(
@@ -2749,6 +2802,8 @@ private authorityExecutionWorkspaceResolver?: (
       executionOutcome,
     };
 
+    const recordedAt = new Date();
+
     // Snapshot before audit integrations receive mutable references.
     let trustedBinding:
       TrustedEnforcementResultBinding | undefined;
@@ -2767,6 +2822,8 @@ private authorityExecutionWorkspaceResolver?: (
         },
 
         metadataSnapshot: structuredClone(metadata),
+
+        recordedAt,
       };
     } catch {
       trustedBinding = undefined;
@@ -2776,6 +2833,7 @@ private authorityExecutionWorkspaceResolver?: (
       request,
       result,
       metadata,
+      recordedAt,
     );
 
     if (trustedBinding) {
@@ -2788,49 +2846,35 @@ private authorityExecutionWorkspaceResolver?: (
     return result;
   }
 
-  private async audit(
-    request: EnforcementRequest,
+  private recordDecisionTrace(
+    request: TrustedEnforcementResultBinding["requestSnapshot"],
     result: EnforcementResult,
     metadata: Record<string, unknown>,
-  ): Promise<void> {
-
-    const auditRecord:
-      EnforcementAuditRecord = {
-        agentId: request.agentId,
-        resourceType:
-          request.resourceType,
-        tool: request.tool,
-        action: request.action,
-        decision: result.decision,
-        reason: result.reason,
-        riskScore: result.riskScore,
-        threats: result.threats,
-        metadata,
-      };
-
+    recordedAt: Date,
+  ): void {
     this.context.decisionStore.record({
       id: result.decisionId,
 
       agentId:
-        auditRecord.agentId,
+        request.agentId,
 
       action:
-        auditRecord.action,
+        request.action,
 
       decision:
-        auditRecord.decision.toLowerCase() as
+        result.decision.toLowerCase() as
           | "allow"
           | "block"
           | "escalate",
 
       reason:
-        auditRecord.reason,
+        result.reason,
 
       timestamp:
-        new Date(),
+        recordedAt,
 
       riskScore:
-        auditRecord.riskScore,
+        result.riskScore,
 
       traceId:
         result.traceId,
@@ -2852,18 +2896,25 @@ private authorityExecutionWorkspaceResolver?: (
 
       metadata: {
         resourceType:
-          auditRecord.resourceType,
+          request.resourceType,
 
         tool:
-          auditRecord.tool,
+          request.tool,
 
         threats:
-          auditRecord.threats,
+          result.threats,
 
-        ...(auditRecord.metadata ?? {}),
+        ...metadata,
       },
     });
+  }
 
+  private recordEvidence(
+    request: TrustedEnforcementResultBinding["requestSnapshot"],
+    result: EnforcementResult,
+    metadata: Record<string, unknown>,
+    recordedAt: Date,
+  ): void {
     this.context.evidenceStore.record({
       evidenceId:
         result.evidenceId,
@@ -2914,10 +2965,31 @@ private authorityExecutionWorkspaceResolver?: (
         "recorded",
 
       timestamp:
-        new Date(),
+        recordedAt,
 
       metadata,
     });
+  }
+
+  private async audit(
+    request: EnforcementRequest,
+    result: EnforcementResult,
+    metadata: Record<string, unknown>,
+    recordedAt: Date,
+  ): Promise<void> {
+
+    this.recordDecisionTrace(
+      request,
+      result,
+      metadata,
+      recordedAt,
+    );
+    this.recordEvidence(
+      request,
+      result,
+      metadata,
+      recordedAt,
+    );
     /*
      * Enterprise audit identity is independent.
      * auditId MUST NOT reuse decisionId/evidenceId/executionId.
