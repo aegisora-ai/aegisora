@@ -42,6 +42,7 @@ import type { ApprovalStore } from "../../approval/approval";
 import { createApprovalController } from "../../approval/approval-controller";
 import type { RuntimeApprovalController } from "../../approval/approval-controller";
 import type { ApproverVerifier } from "../../approval/approver-auth";
+import { EnterpriseApprovalResolutionSync } from "../../approval/enterprise-resolution-sync";
 import { ProviderExecutionGateway } from "../../providers";
 import { CollaborationManager } from "../../collaboration";
 
@@ -121,6 +122,8 @@ export class AgentRuntime {
   private approverVerifier: ApproverVerifier | undefined = undefined;
 
   private readonly approvalController: RuntimeApprovalController;
+
+  private readonly enterpriseApprovalResolutionSync?: EnterpriseApprovalResolutionSync;
 
   private readonly collaboration: CollaborationManager;
 
@@ -235,6 +238,12 @@ export class AgentRuntime {
       this.providerGateway
         .configureEnterpriseApproval(
           normalized,
+        );
+
+      this.enterpriseApprovalResolutionSync =
+        new EnterpriseApprovalResolutionSync(
+          normalized.bridge,
+          this.approvalEngine,
         );
     }
 
@@ -540,6 +549,20 @@ export class AgentRuntime {
   /** Human-facing approval controller for tool approvals (not LLM provider approvals). */
   getApprovals(): RuntimeApprovalController {
     return this.approvalController;
+  }
+
+  /**
+   * Returns the enterprise approval resolution sync bound to this runtime's
+   * approval engine and enterprise bridge. Host application only.
+   */
+  getEnterpriseApprovalResolutionSync(): EnterpriseApprovalResolutionSync {
+    if (!this.enterpriseApprovalResolutionSync) {
+      throw new Error(
+        "[ENFORCEMENT:BLOCK] Enterprise approval is not configured on this runtime.",
+      );
+    }
+
+    return this.enterpriseApprovalResolutionSync;
   }
 
   /** Requires verified approver credentials for approvals (see createHmacApproverVerifier). Pass undefined to turn it off. Host application only. */
