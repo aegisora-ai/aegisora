@@ -161,13 +161,8 @@ export class AgentRuntime {
 
   private learning = new LearningEngine();
 
-  private loop = new AgentLoop(
-    this.planner,
-    this.executor,
-    this.observer,
-    this.reflection,
-    this.learning,
-  );
+  /** Loop of the most recently started run, reported by getState(). */
+  private loop = this.createLoop();
 
   /**
    * Accepts either the legacy enterprise approval config or an options object
@@ -256,6 +251,17 @@ export class AgentRuntime {
     return agent;
   }
 
+  /** A loop holds per-run state, so concurrent runs must not share one. */
+  private createLoop() {
+    return new AgentLoop(
+      this.planner,
+      this.executor,
+      this.observer,
+      this.reflection,
+      this.learning,
+    );
+  }
+
   async execute(
     request: AgentExecutionRequest,
   ): Promise<AgentExecutionResponse> {
@@ -307,7 +313,10 @@ export class AgentRuntime {
 
       this.goals.updateStatus(goal.id, "executing");
 
-      const executionResult = await this.loop.run(
+      const loop = this.createLoop();
+      this.loop = loop;
+
+      const executionResult = await loop.run(
         agent,
         goal.objective,
         goal.id,
