@@ -181,7 +181,7 @@ async function testResponseErrorsFailClosed(): Promise<void> {
     stubFetch(() => new Response(JSON.stringify(body), { status: 200 }));
     await expectProviderError(
       new LiteLLMProvider().generate({ model: "m", prompt: "hi" }, runtimeCtx),
-      "LiteLLM response has no message content",
+      "Provider reply has no text content",
     );
   }
 

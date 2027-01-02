@@ -764,6 +764,9 @@ export class ProviderExecutionGateway {
             outcome: "succeeded",
             provider: providerName,
             model,
+            ...(response.finishReason !== undefined
+              ? { finishReason: response.finishReason }
+              : {}),
             finalizedAt: new Date().toISOString(),
           },
         },

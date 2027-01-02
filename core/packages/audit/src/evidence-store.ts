@@ -42,6 +42,52 @@ export class MemoryEvidenceStore
   private readonly records =
     new Map<string, EvidenceRecord>();
 
+  private maxEvidence: number | undefined;
+
+  private evicted = 0;
+
+  /** Number of records dropped because of the limit. */
+  get evictedCount(): number {
+    return this.evicted;
+  }
+
+  /** Keeps only the newest records. Undefined removes the limit. */
+  setMaxEvidence(
+    maxEvidence: number | undefined,
+  ): void {
+    if (
+      maxEvidence !== undefined &&
+      (!Number.isSafeInteger(maxEvidence) || maxEvidence < 1)
+    ) {
+      throw new RangeError(
+        "maxEvidence must be a positive integer.",
+      );
+    }
+
+    this.maxEvidence = maxEvidence;
+    this.trim();
+  }
+
+  has(evidenceId: string): boolean {
+    return this.records.has(evidenceId);
+  }
+
+  private trim(): void {
+    if (this.maxEvidence === undefined) {
+      return;
+    }
+
+    // A Map iterates in insertion order, so the oldest record comes first.
+    for (const evidenceId of this.records.keys()) {
+      if (this.records.size <= this.maxEvidence) {
+        return;
+      }
+
+      this.records.delete(evidenceId);
+      this.evicted++;
+    }
+  }
+
   private clone(
     evidence: EvidenceRecord,
   ): EvidenceRecord {
@@ -59,6 +105,7 @@ export class MemoryEvidenceStore
       evidence.evidenceId,
       this.clone(evidence),
     );
+    this.trim();
   }
 
   upsert(
@@ -68,6 +115,7 @@ export class MemoryEvidenceStore
       evidence.evidenceId,
       this.clone(evidence),
     );
+    this.trim();
   }
 
   getAll(): EvidenceRecord[] {

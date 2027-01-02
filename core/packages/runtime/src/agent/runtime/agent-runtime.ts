@@ -34,6 +34,7 @@ import { RiskEngine } from "../../security";
 import { DecisionTraceStore } from "../../audit";
 
 import { RuntimeContext } from "../../context/runtime-context";
+import type { RuntimeRetentionOptions } from "../../context/retention";
 import { PermissionEngine } from "../../permissions";
 import { EnforcementGate } from "../../enforcement";
 import { PreviewingApprovalEngine } from "../../approval/previewing-approval-engine";
@@ -79,6 +80,8 @@ export interface AgentExecutionResponse {
 export interface AgentRuntimeOptions {
   readonly enterpriseApprovalConfig?: EnterpriseApprovalRuntimeConfig;
   readonly approvalStore?: ApprovalStore;
+  /** Limits the in-memory history. Every record is kept by default. */
+  readonly retention?: RuntimeRetentionOptions;
 }
 
 /**
@@ -163,7 +166,8 @@ export class AgentRuntime {
 
   /**
    * Accepts either the legacy enterprise approval config or an options object
-   * containing enterpriseApprovalConfig and/or a persistent approvalStore.
+   * containing enterpriseApprovalConfig, a persistent approvalStore and/or
+   * retention limits.
    */
   constructor(
     optionsOrConfig?: AgentRuntimeOptions | EnterpriseApprovalRuntimeConfig,
@@ -172,6 +176,10 @@ export class AgentRuntime {
       isEnterpriseApprovalConfig(optionsOrConfig)
         ? { enterpriseApprovalConfig: optionsOrConfig }
         : optionsOrConfig ?? {};
+
+    if (options.retention) {
+      this.context.configureRetention(options.retention);
+    }
 
     this.approvalEngine = new PreviewingApprovalEngine(
       options.approvalStore,
@@ -669,6 +677,12 @@ getEvidence() {
 
 
   getMetrics() {
+    // With a limit the store no longer holds every event, so the totals
+    // come from the monitor, which has counted all of them.
+    if (this.context.eventStore.hasLimit()) {
+      return this.context.monitor.getMetrics();
+    }
+
     const monitor = new RuntimeMonitor(this.context.eventStore.getAll());
 
     return monitor.getMetrics();

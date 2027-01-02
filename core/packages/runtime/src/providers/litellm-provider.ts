@@ -10,6 +10,8 @@ import { ProviderClient } from "./provider-client";
 
 import { ProviderError } from "../errors/provider-error";
 
+import { openAIFinishReason } from "./finish-reason";
+
 import type {
   OpenAIChatCompletionResponse,
 } from "./provider-responses";
@@ -73,13 +75,12 @@ export class LiteLLMProvider extends BaseProvider {
         apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
       );
 
-    const output = result?.choices?.[0]?.message?.content;
-
-    if (typeof output !== "string") {
-      throw new ProviderError(this.name, "LiteLLM response has no message content");
-    }
-
-    return this.buildResponse(this.name, request.model, output);
+    return this.buildResponse(
+      this.name,
+      request.model,
+      result?.choices?.[0]?.message?.content,
+      openAIFinishReason(result),
+    );
   }
 
   private resolveEndpoint(): string {

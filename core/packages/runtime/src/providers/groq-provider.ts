@@ -2,14 +2,8 @@
 import type { ProviderRuntimeContext } from "../types/context";
 import { ProviderClient } from "./provider-client";
 import { ProviderError } from "../errors/provider-error";
-
-interface GroqResponse {
-  choices?: Array<{
-    message?: {
-      content?: string;
-    };
-  }>;
-}
+import { openAIFinishReason } from "./finish-reason";
+import type { OpenAIChatCompletionResponse } from "./provider-responses";
 
 export class GroqProvider extends BaseProvider {
   readonly name = "groq";
@@ -35,7 +29,7 @@ export class GroqProvider extends BaseProvider {
       },
     ];
 
-    const result = await this.client.post<GroqResponse>(
+    const result = await this.client.post<OpenAIChatCompletionResponse>(
       "https://api.groq.com/openai/v1/chat/completions",
       {
         model: request.model,
@@ -51,7 +45,8 @@ export class GroqProvider extends BaseProvider {
     return this.buildResponse(
       this.name,
       request.model,
-      result.choices?.[0]?.message?.content ?? "",
+      result.choices?.[0]?.message?.content,
+      openAIFinishReason(result),
     );
   }
 }
