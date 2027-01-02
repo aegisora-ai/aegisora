@@ -7,7 +7,7 @@
 - The binding hash is versioned (`ahs1:`). It hashes every own data property of the request, including non-enumerable fields. Accessor properties and symbol keys fail closed instead of being hashed, and `Set`/`Map` ordering is locale-independent.
 - The approval controller (`client.approvals`) can only list, get, approve and reject. It cannot create, consume or expire approvals. Returned records are copies.
 - The agent identity cannot approve its own request (separation of duties).
-- With an approver verifier configured, the approver identity is taken from a signed, expiring credential, not from a field the caller types.
+- For approval-controller operations with an approver verifier configured, the approver identity is taken from a signed, expiring credential, not from a field the caller types. Direct enterprise resolution calls instead require host-side verification (see below).
 
 ## Approver credentials
 
@@ -50,13 +50,16 @@ Only approval records are persisted. Previews stay memory-only by design, so aft
 When enterprise approval is configured, the controller refuses to approve or reject (`[ENFORCEMENT:BLOCK]`). Resolve approvals through `EnterpriseApprovalResolutionSync` (exported from `@aegisora/runtime`) using the runtime's host-only `runtime.getEnterpriseApprovalResolutionSync()` accessor, which is bound to the runtime's approval engine and enterprise bridge:
 
 ```ts
+// verifiedActorId comes from host-side credential verification.
 const sync = runtime.getEnterpriseApprovalResolutionSync();
 sync.approve({
   workspaceId: "ws",
   runtimeApprovalId: approvalId,
-  actorId: "alice",
+  actorId: verifiedActorId,
 });
 ```
+
+Direct calls to `EnterpriseApprovalResolutionSync` do not invoke the verifier configured through `setApproverVerifier()`. The host application must verify the approver's credentials before calling `approve`, `reject`, or `expire` and use the verified actor identity for `actorId`.
 
 Never expose `getEnterpriseApprovalResolutionSync()` to the agent. Calling it on a runtime without `enterpriseApprovalConfig` throws `[ENFORCEMENT:BLOCK]`.
 
