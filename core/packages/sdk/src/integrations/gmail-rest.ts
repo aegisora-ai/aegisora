@@ -42,6 +42,9 @@ const BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
 const SUMMARY_HEADERS = "metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Date";
 const MESSAGE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_GMAIL_RESULTS = 500;
+// RFC 2047 section 2: an encoded word is at most 75 characters and its header line at most 76.
+// "Subject: " (9) and "=?UTF-8?B?" with "?=" (12) leave 55, and base64 comes in groups of 4.
+const MAX_ENCODED_TEXT = 52;
 
 function rec(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -171,7 +174,20 @@ function noLineBreaks(value: string, field: string): string {
 
 function encodeSubject(subject: string): string {
   // eslint-disable-next-line no-control-regex
-  return /^[\x20-\x7e]*$/.test(subject) ? subject : `=?UTF-8?B?${toBase64(subject)}?=`;
+  if (/^[\x20-\x7e]*$/.test(subject)) return subject;
+
+  // Iterate by code point so a character is never divided between two words.
+  const words: string[] = [];
+  let chunk = "";
+  for (const char of subject) {
+    if (chunk && toBase64(chunk + char).length > MAX_ENCODED_TEXT) {
+      words.push(chunk);
+      chunk = "";
+    }
+    chunk += char;
+  }
+  words.push(chunk);
+  return words.map((word) => `=?UTF-8?B?${toBase64(word)}?=`).join("\r\n ");
 }
 
 function buildRfc822(request: GmailSendRequest): string {

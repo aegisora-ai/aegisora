@@ -63,6 +63,36 @@ test("non-ASCII subject is RFC 2047 encoded", async () => {
   assert.ok(raw.includes("Subject: =?UTF-8?B?"));
 });
 
+test("long non-ASCII subjects are split into encoded words within RFC 2047 limits", async () => {
+  const subjects = [
+    "会".repeat(15),
+    "会".repeat(16),
+    "会".repeat(200),
+    "é".repeat(200),
+    "😀".repeat(100),
+    "a" + "会".repeat(60),
+    "Quarterly report for the İstanbul office, second draft with corrections from every team",
+  ];
+  for (const subject of subjects) {
+    const { f, calls } = makeFetch(() => ({ json: { id: "s" } }));
+    await client(f).sendMessage({ to: ["a@b.com"], subject, body: "x" });
+    const raw = unb64(JSON.parse(calls[0].init.body).raw);
+    const header = raw.match(/^Subject: .*(?:\r\n .*)*/m)[0];
+    for (const line of header.split("\r\n")) assert.ok(line.length <= 76, `line is ${line.length} characters`);
+
+    const words = header.slice("Subject: ".length).split("\r\n ");
+    const decoded = words.map((word) => {
+      assert.ok(word.length <= 75, `encoded word is ${word.length} characters`);
+      const text = /^=\?UTF-8\?B\?([A-Za-z0-9+/]+={0,2})\?=$/.exec(word);
+      assert.ok(text, `not an encoded word: ${word}`);
+      // Fatal decoding fails if a character is divided between two words.
+      return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(text[1], "base64"));
+    });
+    assert.equal(decoded.join(""), subject);
+    assert.ok(raw.includes(`${header}\r\nMIME-Version: 1.0\r\n`));
+  }
+});
+
 test("line breaks in addresses or subject are rejected before any request", async () => {
   const { f, calls } = makeFetch(() => ({ json: { id: "s" } }));
   const c = client(f);
